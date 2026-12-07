@@ -191,6 +191,8 @@ export class MaskDilatation {
     this._collapseDone = null;
     this.lockPage = !!this.ref.lockPage;
     this.onChange = typeof this.ref.onChange === "function" ? this.ref.onChange : null;
+    this._driver = null;
+    this._followers = null;
     this.pinEl = this.host;
     this._headroom = 0;
     this._onClick = this._onClick.bind(this);
@@ -381,9 +383,17 @@ export class MaskDilatation {
   _releaseZone(z, px) {
     const n = Math.max(0, px);
     z.el.style.setProperty("--mask-height", `${n}px`);
-    z.el.style.height = "";
-    z.el.style.maxHeight = "";
-    z.el.classList.remove("is-frozen");
+    // A shared row is as tall as its longest column. max-height alone
+    // would shrink the shorter text back and pull its excerpt up.
+    if (n > (z.height || 0) + 0.5) {
+      z.el.style.height = `${n}px`;
+      z.el.style.maxHeight = `${n}px`;
+      z.el.classList.add("is-frozen");
+    } else {
+      z.el.style.height = "";
+      z.el.style.maxHeight = "";
+      z.el.classList.remove("is-frozen");
+    }
     z._px = n;
   }
 
@@ -423,35 +433,63 @@ export class MaskDilatation {
   }
 
   /**
-   * Grow each zone along the ease, on the device-pixel grid.
-   * The frame the overflow edge leaves the screen, the rest of that zone
-   * appears at once. `finish` opens whatever is still hidden.
+   * Grow each zone along the ease, on the device-pixel grid, only as far
+   * as the screen. The hidden remainder is locked later, off screen.
    * @param {number} e eased progress in [0,1]
-   * @param {boolean} finish
+   * @param {boolean} finish land on the visible target
    * @returns {number} before-zone growth this step, in device pixels
    */
   _stepZones(e, finish) {
-    const clip = this._viewportClip();
     let beforeDelta = 0;
     for (const z of this.zones) {
       if (z._open) continue;
-      let dest = snapDevice(z._from + ((z._to || 0) - z._from) * e);
-      if (!z._snap && z._to < z.height - 0.5 && dest >= 8) {
-        const r = z.el.getBoundingClientRect();
-        const hit =
-          r.height >= 8 &&
-          (z.kind === "before"
-            ? r.top <= clip.top + 0.5
-            : r.bottom >= clip.bottom - 0.5);
-        if (hit) z._snap = true;
-      }
-      if (z._snap || finish) {
-        dest = snapDevice(z.height);
-        z._open = true;
+      const shown = z._to || 0;
+      let dest = snapDevice(z._from + (shown - z._from) * e);
+      if (finish || dest >= shown - 0.5) {
+        dest = snapDevice(shown);
+        if (shown >= (z.height || 0) - 0.5) z._open = true;
       }
       const delta = dest - (z._px || 0);
       this._holdZone(z, dest);
       if (z.kind === "before") beforeDelta += delta;
+    }
+    return beforeDelta;
+  }
+
+  /**
+   * The excerpt's screen pixel is the anchor. Predicted scroll drifts
+   * (a second column, scroll anchoring); measure and cancel it.
+   * @param {number} targetTop
+   */
+  _pinExcerpt(targetTop) {
+    if (!this.excerpt || targetTop == null) return;
+    const err = this.excerpt.getBoundingClientRect().top - targetTop;
+    if (Math.abs(err) < 0.5) return;
+    this._nudge(snapDevice(err));
+  }
+
+  /**
+   * Open whatever is still above or below the screen. The caller pins
+   * the excerpt in the same turn, so the on-screen text does not scroll.
+   * @returns {number}
+   */
+  /**
+   * @param {number} [sharedBefore] same upward box for every column of the row,
+   *   so a shorter edition does not leave its text behind
+   */
+  _lockRemainder(sharedBefore = 0) {
+    let beforeDelta = 0;
+    for (const z of this.zones) {
+      const own = snapDevice(z.height || 0);
+      const full = z.kind === "before" ? Math.max(own, sharedBefore || 0) : own;
+      const prev = z._px || 0;
+      if (prev >= full - 0.5) {
+        z._open = true;
+        continue;
+      }
+      this._holdZone(z, full);
+      z._open = true;
+      if (z.kind === "before") beforeDelta += full - prev;
     }
     return beforeDelta;
   }
@@ -465,11 +503,110 @@ export class MaskDilatation {
     let beforeDelta = 0;
     for (const z of this.zones) {
       const prev = z._px || 0;
-      this._releaseZone(z, z.height || 0);
+      const held = z.kind === "before" ? Math.max(z.height || 0, prev) : z.height || 0;
+      this._releaseZone(z, held);
       if (z.kind !== "before") continue;
       beforeDelta += z.el.getBoundingClientRect().height - prev;
     }
     return beforeDelta;
+  }
+
+  /** Other edition columns of this mass row. They ride this animation. */
+  _rowMates() {
+    const card = this.host.closest(".reading-card");
+    const row = card?.parentElement;
+    if (!row || !card) return [];
+    const mates = [];
+    for (const other of row.querySelectorAll(":scope > .reading-card")) {
+      if (other === card) continue;
+      if (!other._mask && typeof other._armMask === "function") other._armMask();
+      const mate = other._mask;
+      if (!mate || mate === this) continue;
+      if (mate.root) mates.push(mate);
+      else this._waitMate(mate);
+    }
+    return mates;
+  }
+
+  _waitMate(mate) {
+    mate.whenReady().then(() => {
+      if (!mate.root || mate._driver === this || mate.expanded) return;
+      if (!this.expanded && !this._pinRaf) return;
+      mate._driver = this;
+      this._followers = this._followers || [];
+      this._followers.push(mate);
+      mate._prepareExpand();
+      if (!this._pinRaf) {
+        const shared = this._sharedBefore();
+        mate._lockRemainder(shared);
+        mate._releaseZones();
+        mate._driver = null;
+      }
+    }).catch(() => {});
+  }
+
+  _cohortStep(e, finish) {
+    for (const mate of this._followers || []) {
+      if (mate.root) mate._stepZones(e, finish);
+    }
+    return this._stepZones(e, finish);
+  }
+
+  _sharedBefore() {
+    let max = 0;
+    for (const m of [this, ...(this._followers || [])]) {
+      for (const z of m.zones || []) {
+        if (z.kind === "before") max = Math.max(max, z.height || 0);
+      }
+    }
+    return snapDevice(max);
+  }
+
+  _cohortLock() {
+    const shared = this._sharedBefore();
+    for (const mate of this._followers || []) {
+      if (mate.root) mate._lockRemainder(shared);
+    }
+    return this._lockRemainder(shared);
+  }
+
+  _cohortRelease() {
+    for (const mate of this._followers || []) {
+      if (mate.root) mate._releaseZones();
+    }
+    return this._releaseZones();
+  }
+
+  _endRide() {
+    for (const mate of this._followers || []) {
+      if (mate._driver === this) mate._driver = null;
+    }
+    this._followers = null;
+  }
+
+  _prepareExpand() {
+    if (!this.root || this.expanded) return;
+    this._stopGlide();
+    this._clearFracPin();
+    const token = this.host.closest(".parallel-cards")?.dataset.synScroll;
+    this.savedScrollY =
+      token != null && token !== "" ? Number(token) : window.scrollY;
+    const before = this.zones.find((z) => z.kind === "before");
+    if (before) this._addHeadroom(this._headroomNeeded(before));
+    this._anchorTop = this.excerpt ? this.excerpt.getBoundingClientRect().top : 0;
+    for (const z of this.zones) {
+      z._from = 0;
+      z._px = 0;
+      z._open = z.height <= 0;
+      if (z._open) continue;
+      const room = this._roomFor(z) + EDGE_SLACK;
+      // Near chrome there is no visible edge to raise: animate full height
+      // and pin, instead of snapping 0 → full on the first frame.
+      const target = this._reduced() || room < 24 ? z.height : Math.min(z.height, room);
+      z._to = target;
+      this._holdZone(z, 0);
+    }
+    this._markExpanded(true);
   }
 
   _driveExpand(targetTop, durationMs) {
@@ -478,14 +615,22 @@ export class MaskDilatation {
     if (!excerpt) return;
 
     if (this._reduced() || durationMs <= 0) {
+      const shared = this._sharedBefore();
       let delta = 0;
-      for (const z of this.zones) {
-        const next = snapDevice(z.height);
-        if (z.kind === "before") delta += next - (z._px || 0);
-        this._holdZone(z, next);
+      const all = [this, ...(this._followers || [])];
+      for (const m of all) {
+        for (const z of m.zones) {
+          const own = snapDevice(z.height || 0);
+          const next = z.kind === "before" ? Math.max(own, shared) : own;
+          if (m === this && z.kind === "before") delta += next - (z._px || 0);
+          m._holdZone(z, next);
+        }
+        if (m !== this) m._releaseZones();
       }
       this._nudge(delta + this._releaseZones());
+      this._pinExcerpt(targetTop);
       this._notifyLayout();
+      this._endRide();
       return;
     }
 
@@ -497,14 +642,23 @@ export class MaskDilatation {
         return;
       }
       const t = Math.min(1, (now - t0) / durationMs);
-      this._nudge(this._stepZones(ease(t), t >= 1));
-      this._notifyLayout();
-      if (t < 1) {
-        this._pinRaf = requestAnimationFrame(tick);
+      const done = t >= 1;
+      this._nudge(this._cohortStep(ease(t), done));
+      if (done) {
+        // Remainder sits beyond the chrome. Lock every column of the row
+        // in this same turn, then pin once. A second scroll would drag
+        // the text.
+        this._nudge(this._cohortLock());
+        this._nudge(this._cohortRelease());
+        this._pinExcerpt(targetTop);
+        this._notifyLayout();
+        this._pinRaf = 0;
+        this._endRide();
         return;
       }
-      this._nudge(this._releaseZones());
-      this._pinRaf = 0;
+      this._pinExcerpt(targetTop);
+      this._notifyLayout();
+      this._pinRaf = requestAnimationFrame(tick);
     };
     this._pinRaf = requestAnimationFrame(tick);
   }
@@ -623,53 +777,69 @@ export class MaskDilatation {
   }
 
   expand() {
+    if (this._driver && this._driver !== this) return;
     if (!this.root || this.expanded) return;
 
-    this._stopGlide();
-    this._clearFracPin();
-    const token = this.host.closest(".parallel-cards")?.dataset.synScroll;
-    this.savedScrollY =
-      token != null && token !== "" ? Number(token) : window.scrollY;
-    const before = this.zones.find((z) => z.kind === "before");
-    if (before) this._addHeadroom(this._headroomNeeded(before));
-    const targetTop = this.excerpt.getBoundingClientRect().top;
-    const dur = this._durationMs();
-
-    for (const z of this.zones) {
-      z._from = 0;
-      z._px = 0;
-      z._open = z.height <= 0;
-      z._full = false;
-      if (z._open) continue;
-      const room = this._roomFor(z) + EDGE_SLACK;
-      // Near chrome there is no visible edge to raise: animate full height
-      // and pin, instead of snapping 0 → full on the first frame.
-      const target = this._reduced() || room < 24 ? z.height : Math.min(z.height, room);
-      z._to = target;
-      z._full = target >= z.height - 0.5;
-      this._holdZone(z, 0);
+    this._followers = [];
+    for (const mate of this._rowMates()) {
+      if (mate.expanded || mate._driver) continue;
+      mate._driver = this;
+      mate._prepareExpand();
+      this._followers.push(mate);
     }
-
-    this._markExpanded(true);
+    this._prepareExpand();
     this._notifyLayout();
-    this._driveExpand(targetTop, dur);
+    this._driveExpand(this._anchorTop, this._durationMs());
   }
 
   /**
    * @param {{ restoreScroll?: boolean, instant?: boolean }} [opts]
    * @returns {Promise<void>}
    */
+  _prepareCollapse() {
+    for (const z of this.zones) {
+      const h = snapDevice(z.el.getBoundingClientRect().height);
+      z._from = h;
+      z._open = h <= 0;
+      this._holdZone(z, h);
+    }
+    this._markExpanded(false);
+  }
+
+  _collapseStep(e, finish) {
+    let beforeDelta = 0;
+    for (const z of this.zones) {
+      if (z._open) continue;
+      const next = finish ? 0 : snapDevice(z._from * (1 - e));
+      const delta = next - (z._px || 0);
+      this._holdZone(z, next);
+      if (z.kind === "before") beforeDelta += delta;
+    }
+    return beforeDelta;
+  }
+
   collapse(opts = {}) {
+    if (this._driver && this._driver !== this) return this._driver.collapse(opts);
     const restoreScroll = opts.restoreScroll !== false;
     const instant = !!opts.instant || this._reduced();
 
     if (instant && (this.expanded || this._collapsing)) {
       this._stopPin();
       this._stopGlide();
+      for (const mate of this._rowMates()) {
+        if (!mate.expanded && mate._driver !== this) continue;
+        mate._stopPin();
+        for (const z of mate.zones) mate._setHeight(z.el, 0, true);
+        mate._clearFracPin();
+        mate._releaseHeadroom();
+        mate._markExpanded(false);
+        mate._driver = null;
+      }
       for (const z of this.zones) this._setHeight(z.el, 0, true);
       this._clearFracPin();
       this._releaseHeadroom();
       this._markExpanded(false);
+      this._endRide();
       if (restoreScroll) window.scrollTo(0, this.savedScrollY);
       this._resolveCollapse();
       return Promise.resolve();
@@ -682,6 +852,15 @@ export class MaskDilatation {
     const dur = this._durationMs();
     const toY = this.savedScrollY;
     const excerptTop = this.excerpt.getBoundingClientRect().top;
+
+    this._followers = [];
+    for (const mate of this._rowMates()) {
+      if (!mate.expanded && mate._driver !== this) continue;
+      mate._driver = this;
+      mate._stopPin();
+      mate._prepareCollapse();
+      this._followers.push(mate);
+    }
 
     this._collapsing = new Promise((resolve) => {
       this._collapseDone = resolve;
@@ -698,14 +877,7 @@ export class MaskDilatation {
     const pinFrom = this._fracPin || 0;
     if (!this.lockPage) this._clearFracPin();
 
-    for (const z of this.zones) {
-      const h = snapDevice(z.el.getBoundingClientRect().height);
-      z._from = h;
-      z._open = h <= 0;
-      this._holdZone(z, h);
-    }
-    // Folds fade with the class. Inline height keeps the zones put.
-    this._markExpanded(false);
+    this._prepareCollapse();
 
     const ease = easeFromCss();
     const el = this.pinEl || this.host;
@@ -718,14 +890,11 @@ export class MaskDilatation {
       }
       const t = Math.min(1, dur <= 0 ? 1 : (now - t0) / dur);
       const e = ease(t);
-      let beforeDelta = 0;
-      for (const z of this.zones) {
-        if (z._open) continue;
-        const next = t >= 1 ? 0 : snapDevice(z._from * (1 - e));
-        const delta = next - (z._px || 0);
-        this._holdZone(z, next);
-        if (z.kind === "before") beforeDelta += delta;
+      const done = t >= 1;
+      for (const mate of this._followers || []) {
+        if (mate.root) mate._collapseStep(e, done);
       }
+      const beforeDelta = this._collapseStep(e, done);
       if (restorePage) {
         window.scrollTo(0, fromY + (toY - fromY) * e);
         const pin = snapDevice(pinFrom * (1 - e));
@@ -733,6 +902,7 @@ export class MaskDilatation {
         el.style.transform = pin ? `translate3d(0, ${pin}px, 0)` : "";
       } else if (!this.lockPage) {
         this._nudge(beforeDelta);
+        this._pinExcerpt(excerptTop);
       } else {
         // The card transform is the before-zone's opposite. Follow the
         // height we just set so the two cannot drift by a pixel.
@@ -746,6 +916,12 @@ export class MaskDilatation {
         this._pinRaf = requestAnimationFrame(tick);
         return;
       }
+      for (const mate of this._followers || []) {
+        if (!mate.root) continue;
+        for (const z of mate.zones) mate._releaseZone(z, 0);
+        mate._clearFracPin();
+        mate._releaseHeadroom();
+      }
       for (const z of this.zones) this._releaseZone(z, 0);
       if (restorePage) window.scrollTo(0, toY);
       else if (!this.lockPage && this.excerpt) {
@@ -754,6 +930,7 @@ export class MaskDilatation {
       }
       this._clearFracPin();
       this._releaseHeadroom();
+      this._endRide();
       this._pinRaf = 0;
       this._resolveCollapse();
     };

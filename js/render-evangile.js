@@ -228,12 +228,13 @@ function frameTitle(book) {
   return book?.original_title || book?.short || "";
 }
 
-function alignedLabel(n, short, col, { id = "", primary = false, lang = "" } = {}) {
+function alignedLabel(n, short, col, { id = "", primary = false, lang = "", siglum = "" } = {}) {
   const label = document.createElement("div");
   label.className = "chapter-label";
   label.dataset.col = col;
   if (id) label.id = id;
   if (primary) label.dataset.chapter = String(n);
+  if (siglum) label.dataset.siglum = siglum;
   applyLang(label, lang);
   const num = document.createElement("span");
   num.className = "chapter-num";
@@ -301,6 +302,7 @@ export function renderAlignedBook({ editions, container, end = null, priority = 
         id: ed.primary ? `c${n}` : "",
         primary: !!ed.primary,
         lang,
+        siglum: ed.book.short || "",
       });
       label.classList.add("is-card-head");
       label.dataset.edition = ed.book.version?.id || "";
@@ -655,6 +657,7 @@ export function renderAlignedBook({ editions, container, end = null, priority = 
     state.lastKey = `${lo}:${hi}`;
     if (geomKey) state.geomKey = geomKey;
     api?.onChange?.();
+    document.dispatchEvent(new CustomEvent("lsb:layout"));
     // The correction can land in another chapter span. Rebuild once,
     // without pinning again, or the next scroll event plays it back.
     if (pinned) syncWindow({ pin: false });
@@ -875,6 +878,7 @@ function rewritePair(pair, n, editions, maps) {
         id: ed.primary ? `c${n}` : "",
         primary: !!ed.primary,
         lang,
+        siglum: ed.book.short || "",
       });
       label.classList.add("is-card-head");
     }
@@ -882,8 +886,10 @@ function rewritePair(pair, n, editions, maps) {
     label.dataset.edition = edId;
     label.classList.add("is-card-head");
     label.classList.toggle("is-card-foot", vNums.length === 0);
-    if (ed.primary) label.id = `c${n}`;
-    else label.removeAttribute("id");
+    if (ed.primary) {
+      label.id = `c${n}`;
+      label.dataset.siglum = ed.book.short || "";
+    } else label.removeAttribute("id");
     applyLang(label, lang);
     const title = frameTitle(ed.book);
     const numEl = label.querySelector(".chapter-num");

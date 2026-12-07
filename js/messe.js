@@ -8,10 +8,11 @@ import {
   EDITION_STACK,
 } from "./editions.js";
 import { listVersionIds } from "./data-loader.js";
-import { bookHref, BOOK_BY_ID } from "./books.js";
-import { bookAbbr, t } from "./i18n.js";
+import { bookHref } from "./books.js";
+import { t } from "./i18n.js";
 import {
   formatFullRef,
+  memoLabel,
   attachExcerptParallels,
   prepareParallels,
   releaseFloatingMemos,
@@ -299,7 +300,9 @@ async function init() {
           const memo = el("a", "parallel-memo");
           memo.href = a.href;
           memo.hidden = true;
-          memo.textContent = `${bookAbbr(reading.ref.bookId, BOOK_BY_ID[reading.ref.bookId]?.short || "")} ${reading.ref.chapter}`;
+          memo.textContent = memoLabel(reading.ref.bookId, {
+            chapter: reading.ref.chapter,
+          });
           card.appendChild(memo);
           card._memo = memo;
         } else {
@@ -333,21 +336,6 @@ async function init() {
             ranges: reading.ref.ranges,
             edition,
             fallback: reading.excerpt || "Passage indisponible.",
-            onChange: primary
-              ? (on) => {
-                  const row = card.closest(".reading-row");
-                  if (!row) return;
-                  for (const other of row.querySelectorAll(".reading-card")) {
-                    if (other === card) continue;
-                    if (on) {
-                      if (!other._mask) {
-                        other._openWhenReady = true;
-                        other._armMask?.();
-                      } else if (!other._mask.expanded) other._mask.expand();
-                    } else if (other._mask?.expanded) other._mask.collapse();
-                  }
-                }
-              : null,
           });
           card._mask = mask;
           masks.push(mask);

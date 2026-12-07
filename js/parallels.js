@@ -520,8 +520,12 @@ function headingFor(bookId, span) {
   return verses ? `${shortTitle}. ${chap}, ${verses}` : `${shortTitle}. ${chap}`;
 }
 
-function memoLabel(bookId, span) {
-  const short = bookAbbr(bookId, BOOK_BY_ID[bookId]?.short);
+export function memoLabel(bookId, span) {
+  const fallback = BOOK_BY_ID[bookId]?.short || "";
+  const short =
+    bookId === "psaumes" || bookId === "psaume-151"
+      ? fallback || "Ps"
+      : bookAbbr(bookId, fallback);
   const ch = span.chapter;
   if (short) return `${short} ${ch}`;
   const fromIndex = indexCache?.books?.find((b) => b.id === bookId)?.title;
@@ -807,6 +811,15 @@ function scheduleMemos() {
   });
 }
 
+/** Same frame as the mask edge. A deferred frame reads the previous line. */
+function flushMemos() {
+  if (memoRaf) {
+    cancelAnimationFrame(memoRaf);
+    memoRaf = 0;
+  }
+  syncMemos();
+}
+
 function parkMemo(memo) {
   memo._hiding = false;
   memo.classList.remove("is-shown", "is-in");
@@ -816,6 +829,7 @@ function parkMemo(memo) {
   memo.style.left = "";
   memo.style.transform = "";
   memo._left = null;
+  memo._seat = "";
   const card = memo._card;
   const head = card?.querySelector(":scope > .parallel-card-head, :scope > .reading-ref");
   if (head) head.style.visibility = "";
@@ -848,42 +862,74 @@ function hideMemo(memo, immediate) {
   }, 460);
 }
 
-/** Left edge of the verse-number column. The bubble's right edge sits here. */
-function verseNumLeft(card) {
-  const body = ownBody(card);
-  if (body) {
-    for (const num of body.querySelectorAll(".verse-num")) {
-      const r = num.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) return r.left;
-    }
+/** First and last verse actually drawn in this frame. */
+function frameEnds(root, col) {
+  const nodes = col
+    ? root.querySelectorAll(`.verse[data-col="${CSS.escape(col)}"]`)
+    : root.querySelectorAll(".verse[data-verse]");
+  let first = null;
+  let last = null;
+  for (const el of nodes) {
+    const nested = el.closest(".parallel-card, .reading-card");
+    if (nested && nested !== root) continue;
+    if (!verseShown(el)) continue;
+    if (!first) first = el;
+    last = el;
   }
-  const cs = getComputedStyle(card);
-  const pad = parseFloat(cs.paddingLeft) || 0;
-  const border = parseFloat(cs.borderLeftWidth) || 0;
-  return card.getBoundingClientRect().left + border + pad;
+  return first ? [first, last] : null;
 }
 
-function showMemo(memo, card) {
+function verseLineTop(verse) {
+  const num = verse.querySelector(":scope > .verse-num");
+  const r =
+    num && num.getBoundingClientRect().height > 0
+      ? num.getBoundingClientRect()
+      : verse.getBoundingClientRect();
+  return r.top;
+}
+
+/**
+ * Top of the text the reader can see. While the before-zone is still
+ * opening, that edge moves continuously. Anchoring on the first verse
+ * that peeks through jumps to that verse's first line.
+ */
+function visibleFrameTop(root, first) {
+  const line = verseLineTop(first);
+  const zone = ownMask(root)?.querySelector(":scope > .mask-before");
+  if (!zone) return line;
+  const zr = zone.getBoundingClientRect();
+  // flex-end + overflow:hidden: the zone's own scrollHeight is just its
+  // visible height, so it cannot tell a closed clip from a full one.
+  const inner = zone.querySelector(":scope > .mask-zone-inner");
+  const full = inner ? inner.offsetHeight : 0;
+  if (zr.height >= 1 && full - zr.height > 2) return zr.top;
+  return line;
+}
+
+/** Sticky under the chrome, but never above verse 1 nor below the last verse. */
+function bubbleTop(y1, yLast) {
+  const pin = Math.round(chromeTop() + 6);
+  return Math.round(Math.min(Math.max(y1, pin), yLast));
+}
+
+function showMemo(memo, home, left, top) {
   // Fixed, and outside the card: the card's dilatation transform
   // would otherwise drag the bubble a frame behind the chrome.
   // translateX(-100%) keeps the right edge on the verse numbers while
   // the column slides horizontally (left is read from the live rect).
-  if (!memo._home) memo._home = card;
-  memo._card = card;
+  if (!memo._home) memo._home = home;
+  memo._card = home;
   if (memo._hideTimer) {
     clearTimeout(memo._hideTimer);
     memo._hideTimer = 0;
   }
   memo._hiding = false;
   if (memo.parentElement !== document.body) document.body.appendChild(memo);
-  const stick = chromeTop();
-  // A few pixels onto the number column: the pill sits closer without covering the digits.
-  const edge = Math.round(verseNumLeft(card)) + 16;
   memo.style.position = "fixed";
-  memo.style.top = `${Math.round(stick + 6)}px`;
-  memo.style.left = `${edge}px`;
+  memo.style.top = `${Math.round(top)}px`;
+  memo.style.left = `${Math.round(left)}px`;
   memo.style.transform = "translateX(-100%)";
-  memo._left = edge;
+  memo._left = left;
   if (!memo.hidden && memo.classList.contains("is-shown")) return;
   memo.hidden = false;
   memo.classList.remove("is-shown");
@@ -891,10 +937,77 @@ function showMemo(memo, card) {
   memo.classList.add("is-in", "is-shown");
 }
 
+function placeFrameMemo(memo, home, first, last, head, shield) {
+  const firstBox = first.getBoundingClientRect();
+  const lastBox = last.getBoundingClientRect();
+  const off =
+    lastBox.bottom < 0 ||
+    firstBox.top > window.innerHeight ||
+    firstBox.right < 8 ||
+    firstBox.left > window.innerWidth - 8;
+  if (off) {
+    if (head) head.style.visibility = "";
+    if (shield) shield.style.height = "";
+    hideMemo(memo);
+    return;
+  }
+  const num = first.querySelector(":scope > .verse-num");
+  const numBox = num && num.getBoundingClientRect().width > 0 ? num.getBoundingClientRect() : null;
+  const edge = (numBox ? numBox.left : firstBox.left) + 16;
+  const top = bubbleTop(visibleFrameTop(home, first), verseLineTop(last));
+  showMemo(memo, home, edge, top);
+  const pin = Math.round(chromeTop() + 6);
+  const pinned = Math.abs(top - pin) < 1.5;
+  const stick = chromeTop();
+  if (head) {
+    const under = head.getBoundingClientRect().top < stick - 1;
+    head.style.visibility = pinned && under ? "hidden" : "";
+  }
+  if (shield) {
+    const cr = home.getBoundingClientRect();
+    shield.style.height =
+      pinned && cr.top < stick ? `${Math.max(0, Math.round(stick - cr.top))}px` : "";
+  }
+}
+
+function ensureChapterMemo(pair) {
+  const label = pair.querySelector(":scope > .verse-line > .chapter-label[id]");
+  if (!label?.id) return null;
+  let memo = pair._memo;
+  if (!memo) {
+    const track = document.createElement("div");
+    track.className = "chapter-memo-track";
+    memo = document.createElement("a");
+    memo.className = "parallel-memo";
+    memo.hidden = true;
+    track.appendChild(memo);
+    document.body.appendChild(track);
+    pair._memo = memo;
+    pair._memoTrack = track;
+    track._pair = pair;
+    memo._home = track;
+    memo._card = pair;
+  }
+  memo._col = label.dataset.col || "";
+  const n = label.dataset.chapter || label.id.slice(1);
+  const siglum = label.dataset.siglum || "";
+  const text = siglum ? `${siglum} ${n}` : String(n);
+  if (memo.textContent !== text) memo.textContent = text;
+  const href = `#${label.id}`;
+  if (memo.getAttribute("href") !== href) memo.href = href;
+  return memo;
+}
+
 /** Drop bubbles whose card was removed (date change, dropped chapter). */
 export function releaseFloatingMemos(root) {
   const scope = root || document;
-  scope.querySelectorAll(".parallel-card, .reading-card").forEach((card) => {
+  scope.querySelectorAll(".parallel-card, .reading-card, .chapter-pair").forEach((card) => {
+    if (card._memoTrack) {
+      card._memoTrack.remove();
+      card._memoTrack = null;
+      card._memo = null;
+      return;
+    }
     if (card._memo) hideMemo(card._memo, true);
   });
   document.querySelectorAll("body > .parallel-memo").forEach((memo) => {
@@ -906,7 +1019,6 @@ function syncMemos() {
   document.querySelectorAll("body > .parallel-memo").forEach((memo) => {
     if (!memo._card?.isConnected) hideMemo(memo, true);
   });
-  const stick = chromeTop();
   document.querySelectorAll(".parallel-card, .reading-card").forEach((card) => {
     const memo = card._memo || card.querySelector(":scope > .parallel-memo");
     const head = card.querySelector(":scope > .parallel-card-head, :scope > .reading-ref");
@@ -918,22 +1030,93 @@ function syncMemos() {
       : box?.classList.contains("parallel-cards") &&
         box.classList.contains("is-open") &&
         !box.classList.contains("is-leaving");
-    const cr = card.getBoundingClientRect();
-    const hr = head.getBoundingClientRect();
-    const onScreen =
-      cr.bottom > stick + 24 &&
-      cr.top < window.innerHeight &&
-      cr.right > 8 &&
-      cr.left < window.innerWidth - 8;
-    const headUnder = hr.top < stick - 1;
-    const shield = card.querySelector(":scope > .parallel-memo-shield");
-    if (!open || !onScreen || !headUnder || stick - cr.top > cr.height - 20) {
+    if (!open) {
       hideMemo(memo);
       return;
     }
-    showMemo(memo, card);
-    head.style.visibility = "hidden";
-    if (shield) shield.style.height = `${Math.max(0, Math.round(stick - cr.top))}px`;
+    const ends = frameEnds(card, null);
+    if (!ends) {
+      hideMemo(memo);
+      return;
+    }
+    const shield = card.querySelector(":scope > .parallel-memo-shield");
+    placeFrameMemo(memo, card, ends[0], ends[1], head, shield);
+  });
+}
+
+function revealMemo(memo) {
+  if (!memo.hidden && memo.classList.contains("is-shown")) return;
+  if (memo._hideTimer) {
+    clearTimeout(memo._hideTimer);
+    memo._hideTimer = 0;
+  }
+  memo._hiding = false;
+  memo.hidden = false;
+  memo.classList.remove("is-shown");
+  void memo.offsetWidth;
+  memo.classList.add("is-in", "is-shown");
+}
+
+function chapterEnds(pair, col) {
+  const cached = pair._memoEnds;
+  if (
+    cached &&
+    cached.col === (col || "") &&
+    cached.first.isConnected &&
+    cached.last.isConnected
+  ) {
+    return [cached.first, cached.last];
+  }
+  const ends = frameEnds(pair, col);
+  pair._memoEnds = ends
+    ? { col: col || "", first: ends[0], last: ends[1] }
+    : null;
+  return ends;
+}
+
+function setTrackBox(track, key, value) {
+  if (track.dataset[key] === value) return;
+  track.dataset[key] = value;
+  track.style[key] = value;
+}
+
+function placeChapterMemos() {
+  document.querySelectorAll(".chapter-memo-track").forEach((track) => {
+    if (!track._pair?.isConnected) track.remove();
+  });
+  document.querySelectorAll(".chapter-pair").forEach((pair) => {
+    const memo = ensureChapterMemo(pair);
+    const track = pair._memoTrack;
+    if (!memo || !track) return;
+    const ends = chapterEnds(pair, memo._col);
+    if (!ends) return;
+    const [first, last] = ends;
+    const num1 = first.querySelector(":scope > .verse-num") || first;
+    const numN = last.querySelector(":scope > .verse-num") || last;
+    const a = num1.getBoundingClientRect();
+    const b = numN.getBoundingClientRect();
+    if (a.width <= 0 || b.width <= 0) return;
+    if (a.right < 8 || a.left > window.innerWidth - 8) {
+      track.style.visibility = "hidden";
+      return;
+    }
+    track.style.visibility = "";
+    revealMemo(memo);
+    const w = memo.offsetWidth || 0;
+    const h = memo.offsetHeight || 28;
+    const y1 = Math.round(a.top + window.scrollY);
+    const yN = Math.round(b.top + window.scrollY);
+    // Track origin is the bubble's left. The right edge stays on the verse numbers.
+    const left = Math.round(a.left + window.scrollX + 16 - w);
+    const pin = Math.round(chromeTop() + 6);
+    setTrackBox(track, "top", `${y1}px`);
+    setTrackBox(track, "left", `${left}px`);
+    setTrackBox(track, "width", `${Math.max(w, 1)}px`);
+    setTrackBox(track, "height", `${Math.max(h, yN - y1 + h)}px`);
+    if (memo._pin !== pin) {
+      memo._pin = pin;
+      memo.style.top = `${pin}px`;
+    }
   });
 }
 
@@ -1533,8 +1716,18 @@ function bindGlobal() {
   });
 
   window.addEventListener("scroll", scheduleMemos, { passive: true });
-  window.addEventListener("resize", scheduleMemos);
-  document.body.addEventListener("lsb:pan", scheduleMemos);
+  window.addEventListener("resize", () => {
+    placeChapterMemos();
+    scheduleMemos();
+  });
+  document.body.addEventListener("lsb:pan", () => {
+    placeChapterMemos();
+    scheduleMemos();
+  });
+  document.addEventListener("lsb:layout", placeChapterMemos);
+  document.fonts?.ready?.then(() => placeChapterMemos());
+  placeChapterMemos();
+  scheduleMemos();
 
   document.addEventListener("lsb:maskpin", (e) => {
     const start = e.target.closest?.(".parallel-card, .reading-row, .chapter-pair");
@@ -1546,6 +1739,7 @@ function bindGlobal() {
     if (!host) return;
     host.sync();
     host.parent?.syncPushUp();
+    flushMemos();
   });
 }
 
@@ -1615,6 +1809,8 @@ export async function mountParallels({ bookId, container, editions }) {
   if (stage) {
     container._parallelMO = new MutationObserver(() => {
       watchParallelPairs(container, false);
+      placeChapterMemos();
+      scheduleMemos();
     });
     container._parallelMO.observe(stage, { childList: true });
   }

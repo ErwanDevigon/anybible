@@ -11,15 +11,6 @@ import { t } from "./i18n.js";
  *   offset?: () => number,
  * }} opts
  */
-function chromeBottom() {
-  const bar =
-    document.querySelector(".edition-name-bar") ||
-    document.querySelector(".active-edition-bar") ||
-    document.querySelector(".book-title-bar") ||
-    document.querySelector(".site-header");
-  return bar ? bar.getBoundingClientRect().bottom : 0;
-}
-
 export function mountChapterRail({
   chapterCount,
   chapters,
@@ -46,14 +37,6 @@ export function mountChapterRail({
   book.textContent = siglum;
   book.hidden = !siglum;
   nav.appendChild(book);
-
-  let columnMemo = null;
-  if (siglum) {
-    columnMemo = document.createElement("a");
-    columnMemo.className = "column-memo";
-    columnMemo.hidden = true;
-    document.body.appendChild(columnMemo);
-  }
 
   /** @type {HTMLAnchorElement[]} */
   const links = [];
@@ -191,37 +174,7 @@ export function mountChapterRail({
       }
     }
     setCurrent(nums[best]);
-    placeColumnMemo(nums[best]);
   };
-
-  function placeColumnMemo(n) {
-    if (!columnMemo) return;
-    const label = document.getElementById(`c${n}`);
-    const stick = chromeBottom();
-    if (!label || label.getBoundingClientRect().bottom >= stick - 1) {
-      columnMemo.hidden = true;
-      return;
-    }
-    columnMemo.textContent = `${siglum} ${n}`;
-    columnMemo.href = `#c${n}`;
-    columnMemo.style.top = `${Math.round(stick + 6)}px`;
-    const col = label.dataset.col;
-    const pair = label.closest(".chapter-pair");
-    const num = col
-      ? pair?.querySelector(`.verse[data-col="${CSS.escape(col)}"] .verse-num`)
-      : pair?.querySelector(".verse-num");
-    const edge = Math.round(
-      num && num.getBoundingClientRect().width > 0
-        ? num.getBoundingClientRect().left
-        : label.getBoundingClientRect().left
-    );
-    if (columnMemo._left !== edge) {
-      columnMemo._left = edge;
-      columnMemo.style.left = `${edge}px`;
-      columnMemo.style.transform = "translateX(-100%)";
-    }
-    columnMemo.hidden = false;
-  }
 
   const onScroll = () => {
     railFromPage();
@@ -278,7 +231,6 @@ export function mountChapterRail({
       nav.removeEventListener("scroll", pageFromRail);
       document.removeEventListener("lsb:ui-lang", relabel);
       if (spyRaf) cancelAnimationFrame(spyRaf);
-      columnMemo?.remove();
       nav.remove();
     },
     setCurrent,
