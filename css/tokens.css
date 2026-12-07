@@ -2,9 +2,9 @@
 :root {
   color-scheme: dark;
 
-  --bg: #0e0e10;
-  --bg-elevated: #16161a;
-  --bg-soft: #1c1c22;
+  --bg: #131313;
+  --bg-elevated: #1c1c1c;
+  --bg-soft: #262626;
   --border: rgba(243, 239, 230, 0.08);
   --border-strong: rgba(243, 239, 230, 0.16);
 

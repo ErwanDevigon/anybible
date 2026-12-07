@@ -1161,9 +1161,84 @@ export function bookAbbr(id, fallback = "") {
   return ABBR[id]?.[lang] || ABBR[id]?.en || fallback || id;
 }
 
+const COLOR_KEY = "lsb-ui-colors";
+const COLOR_FACTORY = { h: -118, s: 40, v: -2 };
+const GRAYS = [
+  ["--bg", 0x13],
+  ["--bg-elevated", 0x1c],
+  ["--bg-soft", 0x26],
+];
+
+function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
+}
+
+function readTint() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLOR_KEY) || "");
+    if (raw && typeof raw === "object") {
+      return {
+        h: clamp(Number(raw.h) > 180 ? Number(raw.h) - 360 : Number(raw.h) || 0, -180, 180),
+        s: clamp(Number(raw.s) || 0, 0, 100),
+        v: clamp(Number(raw.v) || 0, -40, 40),
+      };
+    }
+  } catch {
+    /* ignore */
+  }
+  return { ...COLOR_FACTORY };
+}
+
+function writeTint(tint) {
+  try {
+    localStorage.setItem(COLOR_KEY, JSON.stringify(tint));
+  } catch {
+    /* ignore */
+  }
+}
+
+function hsvToRgb(h, s, v) {
+  const c = v * s;
+  const hp = ((h % 360) + 360) % 360 / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hp < 1) [r, g, b] = [c, x, 0];
+  else if (hp < 2) [r, g, b] = [x, c, 0];
+  else if (hp < 3) [r, g, b] = [0, c, x];
+  else if (hp < 4) [r, g, b] = [0, x, c];
+  else if (hp < 5) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const m = v - c;
+  const ch = (n) => Math.round(clamp(n + m, 0, 1) * 255);
+  return [ch(r), ch(g), ch(b)];
+}
+
+function applyTint(tint) {
+  const root = document.documentElement;
+  const neutral = tint.s === 0 && tint.v === 0;
+  for (const [name, base] of GRAYS) {
+    if (neutral) {
+      root.style.removeProperty(name);
+      continue;
+    }
+    const value = clamp((base / 255) * 100 + tint.v, 0, 100);
+    const [r, g, b] = hsvToRgb(tint.h, tint.s / 100, value / 100);
+    root.style.setProperty(name, `rgb(${r} ${g} ${b})`);
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+    if (bg) meta.setAttribute("content", bg);
+  }
+}
+
 const GEAR_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
-  '<path fill="currentColor" d="M10.2 2.4h3.6l.5 2.2a7.6 7.6 0 0 1 1.8.9l2-1.1 2.5 2.5-1.1 2a7.6 7.6 0 0 1 .9 1.8l2.2.5v3.6l-2.2.5a7.6 7.6 0 0 1-.9 1.8l1.1 2-2.5 2.5-2-1.1a7.6 7.6 0 0 1-1.8.9l-.5 2.2h-3.6l-.5-2.2a7.6 7.6 0 0 1-1.8-.9l-2 1.1-2.5-2.5 1.1-2a7.6 7.6 0 0 1-.9-1.8l-2.2-.5V9.2l2.2-.5a7.6 7.6 0 0 1 .9-1.8l-1.1-2 2.5-2.5 2 1.1a7.6 7.6 0 0 1 1.8-.9l.5-2.2Zm1.8 6.1a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/>' +
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
+  '<circle cx="12" cy="12" r="8.2"/>' +
+  '<path d="M12 3.8c2.7 2.15 4.25 4.95 4.25 8.2s-1.55 6.05-4.25 8.2c-2.7-2.15-4.25-4.95-4.25-8.2s1.55-6.05 4.25-8.2Z"/>' +
+  '<path d="M4.1 12h15.8"/>' +
   "</svg>";
 
 export function uiLangs() {
@@ -1222,7 +1297,11 @@ function applyUiLang() {
   if (gear) gear.setAttribute("aria-label", t("settings"));
 }
 
+let detachMenuWatch = () => {};
+
 export function closeUiLangMenu() {
+  detachMenuWatch();
+  detachMenuWatch = () => {};
   document.querySelector(".ui-lang-menu")?.remove();
   document.querySelectorAll(".ui-gear[aria-expanded='true']").forEach((btn) => {
     btn.setAttribute("aria-expanded", "false");
@@ -1268,6 +1347,70 @@ function openUiLangMenu(anchor) {
     li.append(btn);
     menu.append(li);
   }
+  const tint = readTint();
+  const colors = document.createElement("li");
+  colors.className = "ui-lang-colors";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "ui-color-toggle";
+  toggle.textContent = "COLORS";
+  toggle.setAttribute("aria-expanded", "false");
+  const fold = document.createElement("div");
+  fold.className = "ui-color-fold";
+  const specs = [
+    ["Hue", "h", -180, 180, 1],
+    ["Saturation", "s", 0, 100, 1],
+    ["Value", "v", -40, 40, 1],
+  ];
+  const sliders = {};
+  for (const [label, key, min, max, step] of specs) {
+    const row = document.createElement("label");
+    row.className = "ui-color-row";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = String(min);
+    slider.max = String(max);
+    slider.step = String(step);
+    slider.value = String(tint[key]);
+    slider.setAttribute("aria-label", label);
+    slider.addEventListener("input", () => {
+      tint[key] = Number(slider.value);
+      writeTint(tint);
+      applyTint(tint);
+    });
+    sliders[key] = slider;
+    row.append(name, slider);
+    fold.append(row);
+  }
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "ui-color-reset";
+  reset.textContent = "Reset";
+  reset.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    Object.assign(tint, COLOR_FACTORY);
+    for (const key of Object.keys(sliders)) sliders[key].value = String(COLOR_FACTORY[key]);
+    writeTint(tint);
+    applyTint(tint);
+  });
+  fold.append(reset);
+  toggle.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const open = !colors.classList.contains("is-open");
+    colors.classList.toggle("is-open", open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) reveal();
+    else {
+      menu.style.maxHeight = "";
+      place();
+    }
+  });
+  colors.append(toggle, fold);
+  menu.append(colors);
   const foot = document.createElement("li");
   foot.className = "ui-lang-contact";
   const contact = document.createElement("a");
@@ -1276,33 +1419,47 @@ function openUiLangMenu(anchor) {
   foot.append(contact);
   menu.append(foot);
   document.body.append(menu);
-  const r = anchor.getBoundingClientRect();
-  const mw = menu.getBoundingClientRect().width;
-  let left = r.right - mw;
-  left = Math.max(8, Math.min(left, window.innerWidth - mw - 8));
-  menu.style.left = `${left}px`;
-  menu.style.top = `${r.bottom + 4}px`;
+  const place = () => {
+    const rect = anchor.getBoundingClientRect();
+    const width = menu.getBoundingClientRect().width;
+    let left = rect.right - width;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${rect.bottom + 4}px`;
+  };
+  const reveal = () => {
+    place();
+    const contactH = foot.offsetHeight;
+    const top = menu.getBoundingClientRect().top;
+    const cap = Math.max(160, Math.floor(window.innerHeight - top - 12));
+    const need = colors.offsetHeight + contactH + 4;
+    menu.style.maxHeight = `${Math.min(cap, Math.max(menu.clientHeight, need))}px`;
+    const visible = menu.clientHeight - contactH;
+    menu.scrollTop = Math.max(0, colors.offsetTop + colors.offsetHeight - visible);
+  };
+  place();
   anchor.setAttribute("aria-expanded", "true");
   currentBtn?.scrollIntoView({ block: "nearest" });
 
   const onDoc = (e) => {
     if (menu.contains(e.target) || anchor.contains(e.target)) return;
     closeUiLangMenu();
-    document.removeEventListener("pointerdown", onDoc, true);
-    document.removeEventListener("keydown", onKey);
   };
   const onKey = (e) => {
     if (e.key !== "Escape") return;
     closeUiLangMenu();
+    anchor.focus();
+  };
+  detachMenuWatch = () => {
     document.removeEventListener("pointerdown", onDoc, true);
     document.removeEventListener("keydown", onKey);
-    anchor.focus();
   };
   document.addEventListener("pointerdown", onDoc, true);
   document.addEventListener("keydown", onKey);
 }
 
 export function mountUiGear() {
+  applyTint(readTint());
   const nav = document.querySelector(".nav-links");
   if (!nav) return null;
   let btn = nav.querySelector(".ui-gear");

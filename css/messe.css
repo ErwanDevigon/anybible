@@ -1,5 +1,5 @@
-.messe-page {
-  --edition-bar-h: 2.2rem;
+body.messe-page {
+  --edition-bar-h: 1.45rem;
 }
 
 .messe-page .site-main {
@@ -50,9 +50,23 @@
 }
 
 .messe-page .edition-add-col.is-inline {
-  position: static;
-  transform: none;
-  justify-self: start;
+  --lire-rail: 2.4rem;
+  --lire-col: min(
+    calc(100vw - var(--lire-rail) - 2 * var(--space-5)),
+    calc(var(--measure) + 2.1rem + 2 * var(--space-5))
+  );
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: max(calc(var(--lire-rail) + 4.6rem), calc((100vw - var(--lire-col)) / 2));
+  transform: translateX(-100%);
+  z-index: 2;
+}
+
+@media (max-width: 720px) {
+  .messe-page .edition-add-col.is-inline {
+    left: calc((100vw - var(--lire-col)) / 2);
+  }
 }
 
 .active-edition-bar.is-compared {
