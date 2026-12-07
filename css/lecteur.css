@@ -652,6 +652,38 @@ body.lecteur-page[data-book] > .site-header {
   color: var(--text-faint);
 }
 
+.ui-lang-contact {
+  position: sticky;
+  bottom: 0;
+  margin-top: 0.35rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.ui-lang-contact a {
+  display: block;
+  padding: 0.45rem 0.9rem 0.35rem;
+  font-family: var(--font-ui);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--text-faint);
+}
+
+.ui-lang-contact a:hover,
+.ui-lang-contact a:focus-visible {
+  color: var(--text);
+  background: var(--bg-soft);
+}
+
+.contact-mail {
+  margin: var(--space-7) auto 0;
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+}
+
 .ui-lang-menu button {
   text-transform: none;
   font-size: 0.78rem;
