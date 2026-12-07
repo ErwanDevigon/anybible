@@ -817,7 +817,7 @@ function flushMemos() {
     cancelAnimationFrame(memoRaf);
     memoRaf = 0;
   }
-  syncMemos();
+  placeChapterMemos();
 }
 
 function parkMemo(memo) {
@@ -893,17 +893,22 @@ function verseLineTop(verse) {
  * opening, that edge moves continuously. Anchoring on the first verse
  * that peeks through jumps to that verse's first line.
  */
-function visibleFrameTop(root, first) {
+function frameAnchor(host, first) {
   const line = verseLineTop(first);
-  const zone = ownMask(root)?.querySelector(":scope > .mask-before");
-  if (!zone) return line;
+  if (host.classList.contains("chapter-pair")) return { top: line, clipping: false };
+  const zone = ownMask(host)?.querySelector(":scope > .mask-before");
+  if (!zone) return { top: line, clipping: false };
   const zr = zone.getBoundingClientRect();
   // flex-end + overflow:hidden: the zone's own scrollHeight is just its
   // visible height, so it cannot tell a closed clip from a full one.
   const inner = zone.querySelector(":scope > .mask-zone-inner");
   const full = inner ? inner.offsetHeight : 0;
-  if (zr.height >= 1 && full - zr.height > 2) return zr.top;
-  return line;
+  if (zr.height >= 1 && full - zr.height > 2) return { top: zr.top, clipping: true };
+  return { top: line, clipping: false };
+}
+
+function visibleFrameTop(root, first) {
+  return frameAnchor(root, first).top;
 }
 
 /** Sticky under the chrome, but never above verse 1 nor below the last verse. */
@@ -970,24 +975,41 @@ function placeFrameMemo(memo, home, first, last, head, shield) {
   }
 }
 
+function ensureMemoTrack(host) {
+  const memo = host._memo || host.querySelector(":scope > .parallel-memo");
+  if (!memo) return null;
+  host._memo = memo;
+  let track = host._memoTrack;
+  if (!track?.isConnected) {
+    track = document.createElement("div");
+    track.className = "chapter-memo-track";
+    host._memoTrack = track;
+    document.body.appendChild(track);
+  }
+  if (memo.parentElement !== track) track.appendChild(memo);
+  memo._home = track;
+  memo._card = host;
+  track._pair = host;
+  return memo;
+}
+
+function memoColumnKey(host) {
+  if (host.classList.contains("reading-card")) return `ed:${host.dataset.edition || ""}`;
+  if (host.classList.contains("parallel-card")) return "parallel";
+  return "chapter";
+}
+
 function ensureChapterMemo(pair) {
   const label = pair.querySelector(":scope > .verse-line > .chapter-label[id]");
   if (!label?.id) return null;
-  let memo = pair._memo;
-  if (!memo) {
-    const track = document.createElement("div");
-    track.className = "chapter-memo-track";
-    memo = document.createElement("a");
+  if (!pair._memo) {
+    const memo = document.createElement("a");
     memo.className = "parallel-memo";
     memo.hidden = true;
-    track.appendChild(memo);
-    document.body.appendChild(track);
     pair._memo = memo;
-    pair._memoTrack = track;
-    track._pair = pair;
-    memo._home = track;
-    memo._card = pair;
   }
+  const memo = ensureMemoTrack(pair);
+  if (!memo) return null;
   memo._col = label.dataset.col || "";
   const n = label.dataset.chapter || label.id.slice(1);
   const siglum = label.dataset.siglum || "";
@@ -1015,33 +1037,34 @@ export function releaseFloatingMemos(root) {
   });
 }
 
+function cardMemoOpen(host) {
+  if (host.classList.contains("chapter-pair") || host.classList.contains("reading-card")) {
+    return true;
+  }
+  const box = host.parentElement;
+  return !!(
+    box?.classList.contains("parallel-cards") &&
+    box.classList.contains("is-open") &&
+    !box.classList.contains("is-leaving")
+  );
+}
+
 function syncMemos() {
   document.querySelectorAll("body > .parallel-memo").forEach((memo) => {
     if (!memo._card?.isConnected) hideMemo(memo, true);
   });
+  let dirty = false;
   document.querySelectorAll(".parallel-card, .reading-card").forEach((card) => {
     const memo = card._memo || card.querySelector(":scope > .parallel-memo");
-    const head = card.querySelector(":scope > .parallel-card-head, :scope > .reading-ref");
-    if (!memo || !head) return;
-    const reading = card.classList.contains("reading-card");
-    const box = card.parentElement;
-    const open = reading
-      ? true
-      : box?.classList.contains("parallel-cards") &&
-        box.classList.contains("is-open") &&
-        !box.classList.contains("is-leaving");
-    if (!open) {
-      hideMemo(memo);
+    if (!memo) return;
+    const track = card._memoTrack;
+    if (!cardMemoOpen(card)) {
+      if (track && track.style.visibility !== "hidden") track.style.visibility = "hidden";
       return;
     }
-    const ends = frameEnds(card, null);
-    if (!ends) {
-      hideMemo(memo);
-      return;
-    }
-    const shield = card.querySelector(":scope > .parallel-memo-shield");
-    placeFrameMemo(memo, card, ends[0], ends[1], head, shield);
+    if (!track?._geom) dirty = true;
   });
+  if (dirty) placeChapterMemos();
 }
 
 function revealMemo(memo) {
@@ -1080,44 +1103,356 @@ function setTrackBox(track, key, value) {
   track.style[key] = value;
 }
 
+/** Previous chapter still showing this many lines: the next bubble lets go. */
+const LINES_RELEASE = 5;
+/** Fade across the last lines: full at 8 before the end, gone 3 lines before it. */
+const LINES_FADE_FROM = 8;
+const LINES_FADE_TO = 3;
+const FLIGHT_MS = 1000;
+
+function measureVerseLines(verse) {
+  const text = verse.querySelector(":scope > .verse-text") || verse;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 1);
+  let lineH = 0;
+  for (let i = 1; i < rects.length; i++) {
+    const d = rects[i].top - rects[0].top;
+    if (d > 1) {
+      lineH = d;
+      break;
+    }
+  }
+  if (!(lineH > 0)) {
+    const n = parseFloat(getComputedStyle(text).lineHeight);
+    lineH = Number.isFinite(n) ? n : 32;
+  }
+  const textEnd = rects.length
+    ? rects[rects.length - 1].bottom
+    : verse.getBoundingClientRect().bottom;
+  return { lineH, textEnd };
+}
+
+/** Lines of the previous chapter still below the ceiling. */
+function linesBeforePin(track, sy, pin, lineH) {
+  if (track._prevTextEnd == null || !(lineH > 0)) return null;
+  return (track._prevTextEnd - sy - pin) / lineH;
+}
+
+/**
+ * 1 while more than 8 lines remain, 0 once 3 lines remain before the chapter ends.
+ * @param {number} visual bubble top, viewport
+ * @param {number} textEnd last line's bottom, viewport
+ */
+function exitFade(visual, textEnd, lineH) {
+  const remain = textEnd - visual;
+  const start = LINES_FADE_FROM * lineH;
+  const end = LINES_FADE_TO * lineH;
+  if (remain >= start) return 1;
+  if (remain <= end) return 0;
+  return (remain - end) / (start - end);
+}
+
+function releaseToSticky(memo) {
+  if (memo._flightTimer) {
+    clearTimeout(memo._flightTimer);
+    memo._flightTimer = 0;
+  }
+  if (memo._onFlightEnd) {
+    memo.removeEventListener("transitionend", memo._onFlightEnd);
+    memo._onFlightEnd = null;
+  }
+  memo._abortFlight = null;
+  memo._mode = "glued";
+  memo.style.transition = "";
+  memo.style.position = "";
+  memo.style.left = "";
+  memo.style.transform = "";
+  memo._shift = 0;
+  memo.style.top = `${memo._pin || 0}px`;
+}
+
+/** Same curve as the former transition: cubic-bezier(0.22, 1, 0.36, 1). */
+function easeFlight(t) {
+  const x1 = 0.22;
+  const y1 = 1;
+  const x2 = 0.36;
+  const y2 = 1;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    const x =
+      3 * (1 - mid) ** 2 * mid * x1 + 3 * (1 - mid) * mid ** 2 * x2 + mid ** 3;
+    if (x < t) lo = mid;
+    else hi = mid;
+  }
+  const u = (lo + hi) / 2;
+  return 3 * (1 - u) ** 2 * u * y1 + 3 * (1 - u) * u ** 2 * y2 + u ** 3;
+}
+
+let flightRaf = 0;
+
+function kickFlight() {
+  if (flightRaf) return;
+  const step = () => {
+    flightRaf = 0;
+    let live = false;
+    const sy = window.scrollY;
+    const now = performance.now();
+    document.querySelectorAll(".chapter-memo-track").forEach((track) => {
+      const memo = track._pair?._memo;
+      if (!memo || memo._mode !== "flight") return;
+      placeFlight(track, memo, sy);
+      if (memo._mode === "flight" && now - memo._flightT0 < FLIGHT_MS) live = true;
+    });
+    if (live) flightRaf = requestAnimationFrame(step);
+  };
+  flightRaf = requestAnimationFrame(step);
+}
+
+/**
+ * 1s climb toward the ceiling, never above verse 1's number.
+ * Slow scrolling keeps the bubble on that digit until the digit arrives.
+ */
+function placeFlight(track, memo, sy) {
+  const g = track._geom;
+  const pin = memo._flightPin;
+  const y1 = (g?.y1 ?? 0) - sy;
+  const t = Math.min(1, (performance.now() - memo._flightT0) / FLIGHT_MS);
+  const desired = memo._flightFrom + (pin - memo._flightFrom) * easeFlight(t);
+  // The verse number is the lid. The ceiling is the other.
+  const top = Math.max(pin, desired, y1);
+  const rounded = Math.round(top * 10) / 10;
+  if (memo._drawn !== rounded) {
+    memo._drawn = rounded;
+    memo.style.top = `${rounded}px`;
+  }
+  if (top <= pin + 0.5 && y1 <= pin + 0.5) releaseToSticky(memo);
+}
+
+/** Leave verse 1 and reach the ceiling over 1s. Fixed, so scroll does not drag it. */
+function launchFlight(memo, track, fromY, pin) {
+  const from = Math.round(fromY * 10) / 10;
+  const dest = Math.round(pin);
+  if (from <= dest + 1) return;
+  memo._flightFrom = from;
+  memo._flightPin = dest;
+  memo._flightT0 = performance.now();
+  memo._pin = dest;
+  memo._mode = "flight";
+  memo._drawn = null;
+  memo._abortFlight = () => releaseToSticky(memo);
+  memo.style.position = "fixed";
+  memo.style.transition = "none";
+  memo.style.transform = "";
+  memo.style.left = `${Math.round(track.getBoundingClientRect().left)}px`;
+  memo.style.top = `${from}px`;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    memo._flightT0 = performance.now() - FLIGHT_MS;
+  }
+  kickFlight();
+}
+
+function updateApproach(track, memo, y1, pin, sy) {
+  const lineH = track._geom.lineH || 32;
+  const lines = linesBeforePin(track, sy, pin, lineH);
+  const prev = memo._lines;
+  if (lines != null) memo._lines = lines;
+
+  // While a card is still opening, the bubble rides the clip, not the timer.
+  if (track._clipping) {
+    if (memo._mode === "flight" || memo._mode === "pinned") {
+      if (memo._abortFlight) memo._abortFlight();
+      else releaseToSticky(memo);
+    }
+    return;
+  }
+
+  if (memo._mode === "flight" || memo._mode === "pinned") {
+    if (lines != null && lines > LINES_RELEASE + 1) {
+      if (memo._abortFlight) memo._abortFlight();
+      else releaseToSticky(memo);
+      return;
+    }
+    if (memo._mode === "flight") placeFlight(track, memo, sy);
+    else if (y1 <= pin + 0.5) releaseToSticky(memo);
+    return;
+  }
+
+  if (lines == null || !(y1 > pin + 0.5)) return;
+  const crossed = prev != null && prev > LINES_RELEASE && lines <= LINES_RELEASE;
+  const arrivedInside = prev == null && lines <= LINES_RELEASE && lines > 0;
+  if (crossed || arrivedInside) launchFlight(memo, track, y1, pin);
+}
+
+function screenY(memo, y1, pin) {
+  if (memo._mode === "flight" || memo._mode === "pinned") {
+    const c = parseFloat(memo.style.top);
+    return Number.isFinite(c) ? c : pin;
+  }
+  return Math.max(y1, pin);
+}
+
+function applyChapterFade(memo, fade, visual, pin, viewH) {
+  if (fade < 0.999) {
+    if (memo._hideTimer) {
+      clearTimeout(memo._hideTimer);
+      memo._hideTimer = 0;
+    }
+    memo._hiding = false;
+    memo.hidden = false;
+    memo.classList.add("is-in", "is-shown", "is-scroll-fade");
+    const o = Math.round(fade * 1000) / 1000;
+    if (memo._fade !== o) {
+      memo._fade = o;
+      // Inline opacity. Leave a running flight's top transition alone.
+      if (memo._mode !== "flight") memo.style.transition = "none";
+      memo.style.opacity = String(o);
+    }
+    memo.style.pointerEvents = o < 0.04 ? "none" : "";
+    return;
+  }
+  if (memo._fade != null && memo._fade !== 1) {
+    memo._fade = 1;
+    if (memo._mode !== "flight") memo.style.transition = "none";
+    memo.style.opacity = "1";
+    memo.style.pointerEvents = "";
+    memo.classList.remove("is-scroll-fade");
+  }
+  if (visual >= viewH || visual < -40) return;
+  if (!memo.classList.contains("is-shown")) {
+    // Arriving with verse 1: the long fade. Already under the ceiling: show.
+    if (visual > pin + 8) revealMemo(memo);
+    else {
+      memo.hidden = false;
+      memo.classList.add("is-in", "is-shown");
+    }
+  }
+}
+
+/** Position from cached geometry only. A layout read here flickers the stick. */
+function seatChapterMemos() {
+  const sy = window.scrollY;
+  const viewH = window.innerHeight;
+  document.querySelectorAll(".chapter-memo-track").forEach((track) => {
+    const g = track._geom;
+    const memo = track._pair?._memo;
+    if (!g || !memo || track.style.visibility === "hidden") return;
+    const y1 = g.y1 - sy;
+    const pin = g.pin;
+    updateApproach(track, memo, y1, pin, sy);
+    if (memo._mode !== "flight" && memo._mode !== "pinned" && memo._shift) {
+      memo._shift = 0;
+      memo.style.transform = "";
+    }
+    const visual = screenY(memo, y1, pin);
+    syncChromeCover(track, visual, sy, pin);
+    applyChapterFade(
+      memo,
+      exitFade(visual, (g.textEnd ?? g.bottom) - sy, g.lineH || 32),
+      visual,
+      pin,
+      viewH
+    );
+  });
+}
+
+/** Hide the in-card title once the bubble is parked on the ceiling over it. */
+function syncChromeCover(track, visual, sy, pin) {
+  const atPin = visual <= pin + 1.5;
+  const head = track._head;
+  if (head && track._headDoc != null) {
+    const hide = atPin && track._headDoc - sy < pin - 7;
+    const v = hide ? "hidden" : "";
+    if (head.style.visibility !== v) head.style.visibility = v;
+  }
+  const shield = track._shield;
+  if (!shield || track._cardDoc == null) return;
+  const cardTop = track._cardDoc - sy;
+  const h =
+    atPin && cardTop < pin - 6 ? `${Math.max(0, Math.round(pin - 6 - cardTop))}px` : "";
+  if (shield.style.height !== h) shield.style.height = h;
+}
+
 function placeChapterMemos() {
   document.querySelectorAll(".chapter-memo-track").forEach((track) => {
     if (!track._pair?.isConnected) track.remove();
   });
-  document.querySelectorAll(".chapter-pair").forEach((pair) => {
-    const memo = ensureChapterMemo(pair);
-    const track = pair._memoTrack;
-    if (!memo || !track) return;
-    const ends = chapterEnds(pair, memo._col);
-    if (!ends) return;
+  const prevEnd = new Map();
+  const hosts = [
+    ...document.querySelectorAll(".chapter-pair"),
+    ...document.querySelectorAll(".reading-card, .parallel-card"),
+  ];
+  for (const host of hosts) {
+    const memo = host.classList.contains("chapter-pair")
+      ? ensureChapterMemo(host)
+      : ensureMemoTrack(host);
+    const track = host._memoTrack;
+    if (!memo || !track) continue;
+    const key = memoColumnKey(host);
+    if (!cardMemoOpen(host)) {
+      track.style.visibility = "hidden";
+      continue;
+    }
+    const ends = host.classList.contains("chapter-pair")
+      ? chapterEnds(host, memo._col)
+      : frameEnds(host, null);
+    if (!ends) continue;
     const [first, last] = ends;
     const num1 = first.querySelector(":scope > .verse-num") || first;
     const numN = last.querySelector(":scope > .verse-num") || last;
     const a = num1.getBoundingClientRect();
     const b = numN.getBoundingClientRect();
-    if (a.width <= 0 || b.width <= 0) return;
+    if (a.width <= 0 || b.width <= 0) continue;
     if (a.right < 8 || a.left > window.innerWidth - 8) {
       track.style.visibility = "hidden";
-      return;
+      if (track._geom?.textEnd != null) prevEnd.set(key, track._geom.textEnd);
+      continue;
     }
     track.style.visibility = "";
-    revealMemo(memo);
+    // Measurable, still invisible: the fade starts only once it enters.
+    memo.hidden = false;
     const w = memo.offsetWidth || 0;
     const h = memo.offsetHeight || 28;
-    const y1 = Math.round(a.top + window.scrollY);
+    const anchor = frameAnchor(host, first);
+    const y1 = Math.round(anchor.top + window.scrollY);
     const yN = Math.round(b.top + window.scrollY);
+    const bottom = Math.round(last.getBoundingClientRect().bottom + window.scrollY);
+    const headLines = measureVerseLines(first);
+    const tailLines = first === last ? headLines : measureVerseLines(last);
+    const lineH = headLines.lineH || tailLines.lineH || 32;
+    const textEnd = Math.round(tailLines.textEnd + window.scrollY);
     // Track origin is the bubble's left. The right edge stays on the verse numbers.
     const left = Math.round(a.left + window.scrollX + 16 - w);
     const pin = Math.round(chromeTop() + 6);
+    track._clipping = anchor.clipping;
+    track._prevTextEnd = prevEnd.has(key) ? prevEnd.get(key) : null;
+    prevEnd.set(key, textEnd);
+    const title = host.querySelector(":scope > .parallel-card-head, :scope > .reading-ref");
+    if (title) {
+      track._head = title;
+      track._headDoc = Math.round(title.getBoundingClientRect().top + window.scrollY);
+    }
+    const shield = host.querySelector(":scope > .parallel-memo-shield");
+    if (shield) track._shield = shield;
+    track._cardDoc = Math.round(host.getBoundingClientRect().top + window.scrollY);
+    track._geom = { y1, yN, bottom, pin, lineH, textEnd };
     setTrackBox(track, "top", `${y1}px`);
     setTrackBox(track, "left", `${left}px`);
     setTrackBox(track, "width", `${Math.max(w, 1)}px`);
-    setTrackBox(track, "height", `${Math.max(h, yN - y1 + h)}px`);
-    if (memo._pin !== pin) {
+    // One bubble past the frame, so the stick holds until the fade hits zero.
+    setTrackBox(track, "height", `${Math.max(h, bottom - y1 + h)}px`);
+    if (memo._mode === "flight" || memo._mode === "pinned") {
+      memo._pin = pin;
+      if (memo._mode === "flight") memo._flightPin = pin;
+      memo.style.left = `${Math.round(a.left + 16 - w)}px`;
+    } else if (memo._pin !== pin) {
       memo._pin = pin;
       memo.style.top = `${pin}px`;
     }
-  });
+  }
+  seatChapterMemos();
 }
 
 function whenCardsReady(cards) {
@@ -1715,7 +2050,10 @@ function bindGlobal() {
     });
   });
 
-  window.addEventListener("scroll", scheduleMemos, { passive: true });
+  window.addEventListener("scroll", () => {
+    seatChapterMemos();
+    scheduleMemos();
+  }, { passive: true });
   window.addEventListener("resize", () => {
     placeChapterMemos();
     scheduleMemos();
@@ -1730,15 +2068,17 @@ function bindGlobal() {
   scheduleMemos();
 
   document.addEventListener("lsb:maskpin", (e) => {
-    const start = e.target.closest?.(".parallel-card, .reading-row, .chapter-pair");
-    if (!start) return;
+    const start = e.target.closest?.(
+      ".parallel-card, .reading-card, .reading-row, .chapter-pair"
+    );
     const host =
-      start._cite ||
-      start.closest(".reading-row")?._cite ||
-      start.closest(".chapter-pair")?._cite;
-    if (!host) return;
-    host.sync();
-    host.parent?.syncPushUp();
+      start?._cite ||
+      start?.closest(".reading-row")?._cite ||
+      start?.closest(".chapter-pair")?._cite;
+    if (host) {
+      host.sync();
+      host.parent?.syncPushUp();
+    }
     flushMemos();
   });
 }

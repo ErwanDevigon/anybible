@@ -1566,10 +1566,10 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   max-width: calc(100% - 1.1rem);
   margin: 0;
   padding: 0.18rem 0.55rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--text-faint);
   border-radius: 999px;
   background: var(--bg-elevated);
-  color: var(--accent);
+  color: var(--text-faint);
   font-family: var(--font-ui);
   font-size: var(--text-xs);
   letter-spacing: 0.03em;
@@ -1596,6 +1596,7 @@ body.lecteur-page[data-book] .edition-pane.is-current {
 
 .chapter-memo-track > .parallel-memo {
   position: sticky;
+  display: block;
   left: auto;
   right: auto;
   width: max-content;
@@ -1603,6 +1604,11 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   margin-left: 0;
   transform: none;
   pointer-events: auto;
+}
+
+/* Scroll owns the opacity while the frame leaves through the top. */
+.chapter-memo-track > .parallel-memo.is-scroll-fade {
+  transition: none;
 }
 
 .parallel-memo.is-in.is-shown {

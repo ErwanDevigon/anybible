@@ -269,6 +269,7 @@ export class MaskDilatation {
     root.addEventListener("click", this._onClick);
 
     this._measureHeights();
+    this.host.dispatchEvent(new CustomEvent("lsb:layout", { bubbles: true }));
 
     return ch;
   }
