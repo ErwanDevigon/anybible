@@ -530,20 +530,41 @@ export class MaskDilatation {
   }
 
   _waitMate(mate) {
-    mate.whenReady().then(() => {
-      if (!mate.root || mate._driver === this || mate.expanded) return;
-      if (!this.expanded && !this._pinRaf) return;
-      mate._driver = this;
-      this._followers = this._followers || [];
-      this._followers.push(mate);
-      mate._prepareExpand();
-      if (!this._pinRaf) {
-        const shared = this._sharedBefore();
-        mate._lockRemainder(shared);
-        mate._releaseZones();
-        mate._driver = null;
-      }
-    }).catch(() => {});
+    mate.whenReady().then(() => this._adoptMate(mate)).catch(() => {});
+  }
+
+  /**
+   * A column added while this frame is already open must ride the same
+   * shared height, not stay folded beside it.
+   */
+  _adoptMate(mate) {
+    if (!mate?.root || mate === this || mate.expanded) return;
+    if (mate._driver && mate._driver !== this) return;
+    if (!this.expanded && !this._pinRaf) return;
+    mate._driver = this;
+    this._followers = this._followers || [];
+    if (!this._followers.includes(mate)) this._followers.push(mate);
+    mate._prepareExpand();
+    if (this._pinRaf) return;
+    const shared = this._sharedBefore();
+    const anchorTop = this.excerpt ? this.excerpt.getBoundingClientRect().top : null;
+    const grown = this._lockRemainder(shared);
+    for (const follower of this._followers || []) {
+      if (!follower.root) continue;
+      follower._lockRemainder(shared);
+      follower._releaseZones();
+      follower._driver = null;
+    }
+    this._nudge(grown + this._releaseZones());
+    if (anchorTop != null) this._pinExcerpt(anchorTop);
+    this._notifyLayout();
+    this._followers = null;
+  }
+
+  /** Pick up edition columns that appeared after this frame opened. */
+  catchUpMates() {
+    if (!this.expanded && !this._pinRaf) return;
+    for (const mate of this._rowMates()) this._adoptMate(mate);
   }
 
   _cohortStep(e, finish) {

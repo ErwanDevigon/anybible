@@ -803,8 +803,9 @@ export function patchAlignedBook({ editions, container, prevIds = [] }) {
   container._parallelMO = null;
   const token = {};
   container._renderToken = token;
-  stage.style.setProperty("--edition-count", String(editions.length));
 
+  // Measure before the column count changes. A 1-column grid still holding
+  // two cells wraps every line, and the pin would lock that false height.
   const anchor = windowed ? readingAnchor(stage) : null;
   if (windowed) win.retarget(editions, maps);
   for (const band of bands) {
@@ -812,6 +813,10 @@ export function patchAlignedBook({ editions, container, prevIds = [] }) {
     const pair = band.querySelector(":scope > .chapter-pair");
     if (!pair) return false;
     rewritePair(pair, n, editions, maps);
+  }
+  stage.style.setProperty("--edition-count", String(editions.length));
+  for (const band of bands) {
+    band.querySelector(":scope > .chapter-pair")?._cite?.sync();
   }
   if (windowed) win.remeasure({ anchor });
   return true;
@@ -826,6 +831,7 @@ function readingAnchor(stage) {
   let snap = null;
   let best = -1e9;
   for (const el of stage.querySelectorAll(".chapter-label[id], .verse[id]")) {
+    if (el.closest(".parallel-card, .mask-zone")) continue;
     const view = el.getBoundingClientRect().top;
     if (view <= line && view > best) {
       snap = { id: el.id, view };
@@ -926,7 +932,6 @@ function rewritePair(pair, n, editions, maps) {
   for (const line of fresh) pair.append(line);
   for (const el of parked) pair.append(el);
   for (const el of pool.values()) el.remove();
-  pair._cite?.sync();
 }
 
 export function renderSingleChapter(book, chapterN, container, range = null) {

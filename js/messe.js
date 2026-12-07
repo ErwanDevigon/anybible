@@ -93,8 +93,276 @@ async function init() {
     });
   }
 
-  document.addEventListener("lsb:editions", () => {
-    paint(currentDate);
+  function capturePlace() {
+    const chrome =
+      document.querySelector(".active-edition-bar") ||
+      document.querySelector(".site-header");
+    const line = (chrome ? chrome.getBoundingClientRect().bottom : 0) + 8;
+    const rows = [...listEl.querySelectorAll(":scope > .reading-row")];
+    if (!rows.length) return null;
+    let pick = null;
+    rows.forEach((row, index) => {
+      const card =
+        row.querySelector(".reading-card.is-primary") ||
+        row.querySelector(".reading-card:last-of-type");
+      if (!card) return;
+      const cardView = card.getBoundingClientRect().top;
+      if (cardView <= line && (!pick || cardView > pick.view)) {
+        pick = { index, verse: "", view: cardView, cardView, line };
+      }
+      for (const el of card.querySelectorAll(".verse")) {
+        if (el.closest(".parallel-card")) continue;
+        const view = el.getBoundingClientRect().top;
+        if (view <= line && (!pick || view > pick.view)) {
+          pick = { index, verse: el.dataset.verse || "", view, cardView, line };
+        }
+      }
+    });
+    if (pick) return pick;
+    const card =
+      rows[0].querySelector(".reading-card.is-primary") ||
+      rows[0].querySelector(".reading-card");
+    const view = card ? card.getBoundingClientRect().top : 0;
+    return { index: 0, verse: "", view, cardView: view, line };
+  }
+
+  function restorePlace(hold) {
+    if (!hold) return;
+    const rows = [...listEl.querySelectorAll(":scope > .reading-row")];
+    const row = rows[hold.index] || rows[0];
+    if (!row) return;
+    const card =
+      row.querySelector(".reading-card.is-primary") ||
+      row.querySelector(".reading-card:last-of-type");
+    if (!card) return;
+    const chromeNow =
+      document.querySelector(".active-edition-bar") ||
+      document.querySelector(".site-header");
+    const lineNow = (chromeNow ? chromeNow.getBoundingClientRect().bottom : 0) + 8;
+    const shift = lineNow - (hold.line ?? lineNow);
+    let el = card;
+    let view = (hold.verse ? hold.cardView : hold.view) + shift;
+    if (hold.verse) {
+      const verse = [...card.querySelectorAll(".verse")].find(
+        (node) => node.dataset.verse === hold.verse && !node.closest(".parallel-card")
+      );
+      if (verse) {
+        el = verse;
+        view = hold.view + shift;
+      }
+    }
+    const dy = el.getBoundingClientRect().top - view;
+    if (Math.abs(dy) > 1) window.scrollBy(0, dy);
+  }
+
+  function clampSwipe() {
+    const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+    const row = listEl.querySelector(".reading-row.is-compared");
+    const card = row?.querySelector(".reading-card");
+    if (!card) {
+      if (x) {
+        document.body.style.setProperty("--swipe-x", "0px");
+        document.body.dataset.swipeBase = "0";
+      }
+      return;
+    }
+    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+    const n = row.querySelectorAll(":scope > .reading-card").length;
+    const maxX = Math.max(0, n - 1) * (card.getBoundingClientRect().width + gap);
+    let next = x;
+    if (x > maxX) next = maxX;
+    if (x < 0) next = 0;
+    if (next !== x) {
+      document.body.style.setProperty("--swipe-x", `${next}px`);
+      document.body.dataset.swipeBase = String(next);
+    }
+  }
+
+  function dropComparedColumn(index) {
+    const rows = [...listEl.querySelectorAll(":scope > .reading-row")];
+    if (!rows.length || index < 0) return false;
+    const hold = capturePlace();
+    let removed = 0;
+    for (const row of rows) {
+      const cards = [...row.querySelectorAll(":scope > .reading-card")];
+      if (index >= cards.length - 1) continue;
+      const gone = cards[index];
+      const mask = gone._mask;
+      if (mask) {
+        mask._stopPin?.();
+        mask._stopGlide?.();
+        const at = masks.indexOf(mask);
+        if (at >= 0) masks.splice(at, 1);
+        for (const other of masks) {
+          if (other._driver === mask) other._driver = null;
+          if (other._followers) other._followers = other._followers.filter((f) => f !== mask);
+        }
+      }
+      if (gone._memoTrack) {
+        gone._memoTrack.remove();
+        gone._memoTrack = null;
+      }
+      gone.remove();
+      removed += 1;
+      const left = [...row.querySelectorAll(":scope > .reading-card")];
+      left.forEach((card, i) => card.classList.toggle("is-primary", i === left.length - 1));
+      row.classList.toggle("is-compared", left.length > 1);
+    }
+    if (!removed) return false;
+    mountActiveEditionBar(pool, {
+      parallels: true,
+      lift: true,
+      barCenter: dateNav,
+      dated: true,
+      showBlurb: false,
+      columns: true,
+    });
+    restorePlace(hold);
+    clampSwipe();
+    document.dispatchEvent(new CustomEvent("lsb:layout"));
+    return true;
+  }
+
+  function addEditionCard(source, edition, onLayout) {
+    const card = el("article", "reading-card");
+    card.dataset.edition = edition;
+    card.dataset.readingType = source.dataset.readingType || "";
+    if (source.dataset.readingFallback) card.dataset.readingFallback = source.dataset.readingFallback;
+    const type = source.querySelector(":scope > .reading-type");
+    if (type) card.appendChild(el("div", "reading-type", type.textContent));
+    const ref = source.querySelector(":scope > a.reading-ref, :scope > .reading-ref");
+    if (ref) card.appendChild(ref.cloneNode(true));
+    if (source.dataset.bookId) {
+      card.dataset.bookId = source.dataset.bookId;
+      card.dataset.chapter = source.dataset.chapter || "";
+      if (source.dataset.verseStart) card.dataset.verseStart = source.dataset.verseStart;
+      card._ranges = source._ranges;
+      const link = card.querySelector(":scope > a.reading-ref");
+      const memo = el("a", "parallel-memo");
+      memo.href = link?.href || "#";
+      memo.hidden = true;
+      memo.textContent = source._memo?.textContent || link?.textContent || "";
+      card.appendChild(memo);
+      card._memo = memo;
+    }
+    const expandable = source.dataset.expandable === "true" && !!source.dataset.bookId;
+    card.dataset.expandable = expandable ? "true" : "false";
+    if (!expandable) {
+      const text = source.querySelector(":scope > .reading-excerpt")?.textContent || "";
+      card.appendChild(el("div", "reading-excerpt", text));
+      return card;
+    }
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-expanded", "false");
+    const body = el("div", "reading-mask-host");
+    const sk = el("div", "skeleton");
+    sk.setAttribute("aria-hidden", "true");
+    sk.append(
+      el("div", "skeleton-line w-80"),
+      el("div", "skeleton-line"),
+      el("div", "skeleton-line w-60")
+    );
+    body.appendChild(sk);
+    card.appendChild(body);
+    const refLink = source.querySelector(":scope > a.reading-ref");
+    let ranges = source._ranges || null;
+    if (!ranges && refLink?.dataset.refRanges) {
+      try { ranges = JSON.parse(refLink.dataset.refRanges); } catch { ranges = null; }
+    }
+    const armMask = () => {
+      if (card._mask) return card._mask;
+      const mask = new MaskDilatation(body, {
+        bookId: source.dataset.bookId,
+        chapter: +source.dataset.chapter,
+        verseStart: source.dataset.verseStart ? +source.dataset.verseStart : undefined,
+        verseEnd: refLink?.dataset.refEnd ? +refLink.dataset.refEnd : undefined,
+        ranges: ranges || undefined,
+        edition,
+        fallback: "Passage indisponible.",
+      });
+      card._mask = mask;
+      masks.push(mask);
+      mask.whenReady().then(() => {
+        if (card._openWhenReady && !mask.expanded) mask.expand();
+        else onLayout?.();
+      }).catch((err) => console.error(err));
+      return mask;
+    };
+    card._armMask = armMask;
+    maskObserver?.observe(card);
+    const toggle = () => {
+      const mask = card._mask;
+      if (!mask) {
+        card._openWhenReady = true;
+        armMask();
+        return;
+      }
+      mask.toggle();
+    };
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".chapter-mask, a, button, select")) return;
+      toggle();
+    });
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggle();
+      }
+    });
+    return card;
+  }
+
+  function prependComparedColumn(editionId) {
+    const rows = [...listEl.querySelectorAll(":scope > .reading-row")];
+    if (!rows.length || !editionId) return false;
+    const hold = capturePlace();
+    if (hold) hold.until = performance.now() + 2500;
+    const order = orderedEditions(pool);
+    document.body.style.setProperty("--edition-count", String(Math.max(order.length, 2)));
+    let added = 0;
+    for (const row of rows) {
+      const source =
+        row.querySelector(".reading-card.is-primary") ||
+        row.querySelector(".reading-card:last-of-type");
+      if (!source) continue;
+      const exists = [...row.querySelectorAll(":scope > .reading-card")].some(
+        (card) => card.dataset.edition === editionId
+      );
+      if (exists) continue;
+      row.classList.add("is-compared");
+      const card = addEditionCard(source, editionId, () => {
+        if (!hold || performance.now() > hold.until) return;
+        restorePlace(hold);
+      });
+      row.insertBefore(card, row.firstChild);
+      for (const existing of row.querySelectorAll(":scope > .reading-card")) {
+        if (existing === card) continue;
+        const mask = existing._mask;
+        if (mask && (mask.expanded || mask._pinRaf)) mask.catchUpMates();
+      }
+      added += 1;
+    }
+    if (!added) return false;
+    mountActiveEditionBar(pool, {
+      parallels: true,
+      lift: true,
+      barCenter: dateNav,
+      dated: true,
+      showBlurb: false,
+      columns: true,
+    });
+    restorePlace(hold);
+    clampSwipe();
+    document.dispatchEvent(new CustomEvent("lsb:layout"));
+    return true;
+  }
+
+  document.addEventListener("lsb:editions", (ev) => {
+    const detail = ev.detail || {};
+    if (detail.removed != null && dropComparedColumn(detail.removed)) return;
+    if (detail.prepended && prependComparedColumn(detail.prepended)) return;
+    paint(currentDate, { keepPlace: true });
   });
   document.addEventListener("lsb:parallels", () => {
     wireParallels();
@@ -193,13 +461,20 @@ async function init() {
     await paint(iso);
   }
 
-  async function paint(date) {
+  async function paint(date, opts = {}) {
     const token = ++paintToken;
+    const keep = opts.keepPlace ? capturePlace() : null;
+    for (const m of masks) {
+      m._stopPin?.();
+      m._stopGlide?.();
+    }
     maskObserver?.disconnect();
     maskObserver = null;
     masks.length = 0;
-    releaseFloatingMemos(listEl);
-    listEl.replaceChildren();
+    if (!keep) {
+      releaseFloatingMemos(listEl);
+      listEl.replaceChildren();
+    }
     if (statusEl) statusEl.hidden = true;
 
   try {
@@ -231,6 +506,8 @@ async function init() {
     }
 
     const editions = orderedEditions(pool);
+    await Promise.all(editions.map((id) => prepareParallels(id)));
+    if (token !== paintToken) return;
     mountActiveEditionBar(pool, {
       parallels: true,
       lift: true,
@@ -239,8 +516,6 @@ async function init() {
       showBlurb: false,
       columns: true,
     });
-    await Promise.all(editions.map((id) => prepareParallels(id)));
-    listEl.replaceChildren();
     maskObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -252,11 +527,15 @@ async function init() {
       { rootMargin: "600px 0px" }
     );
     if (!data.readings?.length) {
+      releaseFloatingMemos(listEl);
+      listEl.replaceChildren();
       if (!error) {
         listEl.appendChild(el("p", "status-msg", t("noReadings")));
       }
       return;
     }
+
+    const frag = document.createDocumentFragment();
 
     for (const reading of data.readings) {
       const row = el("div", "reading-row");
@@ -406,20 +685,12 @@ async function init() {
         if (!expandable) card._bindRails();
       }
       }
-      listEl.appendChild(row);
+      frag.appendChild(row);
     }
-    requestAnimationFrame(() => {
-      const card = listEl.querySelector(".reading-row.is-compared .reading-card");
-      const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
-      if (!card) {
-        if (x) document.body.style.setProperty("--swipe-x", "0px");
-        return;
-      }
-      const gap = parseFloat(getComputedStyle(card.parentElement).columnGap) || 0;
-      const maxX = Math.max(0, editions.length - 1) * (card.getBoundingClientRect().width + gap);
-      if (x > maxX) document.body.style.setProperty("--swipe-x", `${maxX}px`);
-      if (x < 0) document.body.style.setProperty("--swipe-x", "0px");
-    });
+    releaseFloatingMemos(listEl);
+    listEl.replaceChildren(frag);
+    if (keep) restorePlace(keep);
+    requestAnimationFrame(clampSwipe);
   } catch (err) {
     console.error(err);
     listEl.replaceChildren();

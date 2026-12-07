@@ -15,6 +15,8 @@
 
   --accent: #c4b59a;
   --accent-soft: rgba(196, 181, 154, 0.18);
+  /* Chapter bubble and the rail bubble. One token, both surfaces. */
+  --bubble: color-mix(in oklch, var(--accent) 16%, rgb(243 239 230 / 0.32));
 
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell,
     "Noto Sans", sans-serif;

@@ -841,10 +841,10 @@ body.lecteur-page[data-book] > .site-header {
   align-self: center;
   margin: 0 0 0.2rem;
   padding: 0.08rem 0.28rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--bubble);
   border-radius: 999px;
   background: #000;
-  color: var(--accent);
+  color: var(--bubble);
   font-family: var(--font-ui);
   font-size: 0.68rem;
   letter-spacing: 0.03em;
@@ -1566,10 +1566,10 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   max-width: calc(100% - 1.1rem);
   margin: 0;
   padding: 0.18rem 0.55rem;
-  border: 1px solid var(--text-faint);
+  border: 1px solid var(--bubble);
   border-radius: 999px;
   background: var(--bg-elevated);
-  color: var(--text-faint);
+  color: var(--bubble);
   font-family: var(--font-ui);
   font-size: var(--text-xs);
   letter-spacing: 0.03em;
