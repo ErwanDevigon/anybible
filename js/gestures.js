@@ -10,6 +10,12 @@ const SLOP = 8;
 /** Touch needs a clearer horizontal intent than the 8px slop, or reading scrolls get stolen. */
 const TOUCH_AXIS_SLOP = 12;
 const TOUCH_AXIS_BIAS = 1.25;
+/** Slow pan must travel this far (px / fraction of step) before cadre snap. */
+const SNAP_DIST_PX = 200;
+const SNAP_DIST_FRAC = 0.58;
+/** Quick flick: shorter travel still snaps (px/ms and minimum delta). */
+const SNAP_FLICK_V = 0.55;
+const SNAP_FLICK_MIN = 48;
 export const NARROW_MQ = "(max-width: 720px)";
 const IGNORE =
   "input, textarea, select, option, button, a, .edition-name-bar, .active-edition-bar, .book-title-bar, .chapter-rail, .edition-menu, .parallels-menu, .volume-menu, .qumran-menu, .qumran-ms-btn, .ui-gear, .ui-lang-menu, .testament-bar, .site-header, .reader-chrome, .header-center, .header-books, .parallels-toggle, .parallels-toggle-btn, .edition-add-col, .edition-add-col-btn, .edition-remove-col, .edition-remove-col-btn, .parallel-rail, .parallel-stamp";
@@ -461,6 +467,7 @@ export function bindGrabPan(root = document.body) {
 
     const xBase = readX(root);
     root.dataset.swipeBase = String(xBase);
+    const now = performance.now();
     sess = {
       id: e.pointerId,
       type: e.pointerType,
@@ -470,6 +477,9 @@ export function bindGrabPan(root = document.body) {
       scrollY0: window.scrollY,
       dragging: false,
       axis: null,
+      t0: now,
+      xLast: e.clientX,
+      tLast: now,
     };
 
     window.addEventListener("pointermove", onMove, { passive: false });
@@ -493,10 +503,17 @@ export function bindGrabPan(root = document.body) {
       const touch = sess.type !== "mouse";
       const slop = touch ? TOUCH_AXIS_SLOP : SLOP;
       if (dx * dx + dy * dy < slop * slop) return;
-      // Narrow touch: prefer vertical reading unless the gesture is clearly horizontal.
+      // Narrow touch: abort only when clearly vertical. Ambiguous diagonals
+      // keep listening — Android often drifts, and early abort made left
+      // pans feel stuck.
       if (touch && isNarrow()) {
-        if (!(Math.abs(dx) > TOUCH_AXIS_SLOP && Math.abs(dx) > Math.abs(dy) * TOUCH_AXIS_BIAS)) {
+        const adx = Math.abs(dx);
+        const ady = Math.abs(dy);
+        if (ady > TOUCH_AXIS_SLOP && ady > adx * TOUCH_AXIS_BIAS) {
           abortNative();
+          return;
+        }
+        if (!(adx > TOUCH_AXIS_SLOP && adx > ady * TOUCH_AXIS_BIAS)) {
           return;
         }
         sess.axis = "x";
@@ -518,6 +535,8 @@ export function bindGrabPan(root = document.body) {
     }
 
     e.preventDefault();
+    sess.xLast = e.clientX;
+    sess.tLast = performance.now();
     if (sess.axis === "y") {
       window.scrollTo(0, sess.scrollY0 - dy);
     } else {
@@ -532,6 +551,8 @@ export function bindGrabPan(root = document.body) {
     const dragged = sess.dragging;
     const start = sess.xBase;
     const touch = sess.type !== "mouse";
+    const t0 = sess.t0 || performance.now();
+    const tLast = sess.tLast || performance.now();
     sess = null;
     unbindWindow();
     root.classList.remove("is-swiping");
@@ -539,15 +560,22 @@ export function bindGrabPan(root = document.body) {
     if (!dragged) return;
 
     // A real swipe lands on the next cadre. A short pan stays put, so the
-    // chapter rail and the citation strokes can be pulled into view.
+    // chapter rail and the citation strokes can be pulled into view. A quick
+    // flick also commits — distance-only felt too heavy on phone.
     if (touch || e.pointerType === "mouse") {
       const cur = readX(root);
       const delta = cur - start;
-      const threshold = Math.max(200, stepPx() * 0.58);
-      if (Math.abs(delta) >= threshold) {
+      const threshold = Math.max(SNAP_DIST_PX, stepPx() * SNAP_DIST_FRAC);
+      const dt = Math.max(16, tLast - t0);
+      const speed = Math.abs(delta) / dt;
+      const flick = Math.abs(delta) >= SNAP_FLICK_MIN && speed >= SNAP_FLICK_V;
+      if (Math.abs(delta) >= threshold || flick) {
         const next = stepStop(start, Math.sign(delta) || (delta >= 0 ? 1 : -1));
-        root.dataset.swipeBase = String(next);
-        setX(next);
+        // No further cadre (e.g. peeking strokes only) → keep the pan offset.
+        if (Math.abs(next - start) > 2) {
+          root.dataset.swipeBase = String(next);
+          setX(next);
+        }
       }
     }
 

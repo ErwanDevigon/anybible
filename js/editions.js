@@ -487,7 +487,11 @@ function mountComparedEditionBar(pool, order, opts) {
       const add = mountAddColumn(pool, order);
       if (add) wrap.append(add);
     }
-    if (colIndex < order.length - 1) wrap.append(mountRemoveColumn(colIndex, pool));
+    if (colIndex < order.length - 1) {
+      wrap.append(mountRemoveColumn(colIndex, pool));
+    } else if (order.length > 1) {
+      wrap.append(mountRemoveColumn(order.length - 2, pool));
+    }
     stage.append(wrap);
   });
   bar.append(stage);
@@ -1195,7 +1199,13 @@ export function mountReaderChrome({ title, bookId, labels, available, peers } = 
       const add = mountAddColumn(pool, stack);
       if (add) wrap.append(add);
     }
-    if (colIndex < labels.length - 1) wrap.append(mountRemoveColumn(colIndex, pool));
+    if (colIndex < labels.length - 1) {
+      wrap.append(mountRemoveColumn(colIndex, pool));
+    } else if (labels.length > 1) {
+      // Narrow shows only the current name cell; primary needs a × too so
+      // compare can be closed without swiping to the other cadre.
+      wrap.append(mountRemoveColumn(labels.length - 2, pool));
+    }
     if (colIndex === labels.length - 1) wrap.append(mountParallelsToggle());
     stage.append(wrap);
   });

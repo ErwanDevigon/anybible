@@ -2264,8 +2264,10 @@ body.lecteur-page[data-book] .edition-pane.is-current {
     justify-content: center;
   }
 
+  .edition-name-stage p.is-bar-current .edition-remove-col,
   .edition-name-stage p.is-bar-current .parallels-toggle,
-  .active-edition-bar .parallels-toggle {
+  .active-edition-bar .parallels-toggle,
+  .active-edition-bar.is-compared .edition-name-stage p .edition-remove-col {
     position: static;
     left: auto;
     right: auto;
