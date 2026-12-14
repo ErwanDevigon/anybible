@@ -1889,11 +1889,20 @@ class ParallelHost {
     for (const rail of existing) {
       if (used.has(rail)) continue;
       if (rail.classList.contains("is-open")) {
+        // Open rails drop out of `hits` once their target passage is in
+        // occupied() (the open card itself). Still re-pin them to the
+        // verse through dilatation / fold, or the stroke freezes on screen.
         const box = this.railGeom({
           span: rail._span,
           lane: rail._lane || 0,
         });
-        if (!box && !this.hideGate) this.hideOwn({ instant: true });
+        if (!box) {
+          if (!this.hideGate) this.hideOwn({ instant: true });
+          continue;
+        }
+        rail.style.top = `${box.top}px`;
+        rail.style.height = `${Math.max(16, box.height)}px`;
+        rail.style.left = `${box.left}px`;
         continue;
       }
       rail.remove();
