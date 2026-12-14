@@ -20,6 +20,11 @@ const STR = {
     language: "Langue",
     contact: "Contact",
     settings: "Paramètres",
+    colors: "Couleurs",
+    hue: "Teinte",
+    saturation: "Saturation",
+    value: "Valeur",
+    reset: "Réinitialiser",
     empty: "Aucun livre dans ce testament pour cette version.",
     gospel: "Évangile",
     psalm: "Psaume",
@@ -46,6 +51,11 @@ const STR = {
     language: "Language",
     contact: "Contact",
     settings: "Settings",
+    colors: "Colors",
+    hue: "Hue",
+    saturation: "Saturation",
+    value: "Value",
+    reset: "Reset",
     empty: "No book in this testament for this version.",
     gospel: "Gospel",
     psalm: "Psalm",
@@ -72,6 +82,11 @@ const STR = {
     language: "Sprache",
     contact: "Kontakt",
     settings: "Einstellungen",
+    colors: "Farben",
+    hue: "Farbton",
+    saturation: "Sättigung",
+    value: "Helligkeit",
+    reset: "Zurücksetzen",
     empty: "Kein Buch in diesem Testament für diese Fassung.",
     gospel: "Evangelium",
     psalm: "Psalm",
@@ -98,6 +113,11 @@ const STR = {
     language: "Idioma",
     contact: "Contacto",
     settings: "Ajustes",
+    colors: "Colores",
+    hue: "Tono",
+    saturation: "Saturación",
+    value: "Valor",
+    reset: "Restablecer",
     empty: "Ningún libro en este testamento para esta versión.",
     gospel: "Evangelio",
     psalm: "Salmo",
@@ -124,6 +144,11 @@ const STR = {
     language: "Lingua",
     contact: "Contatto",
     settings: "Impostazioni",
+    colors: "Colori",
+    hue: "Tonalità",
+    saturation: "Saturazione",
+    value: "Valore",
+    reset: "Reimposta",
     empty: "Nessun libro in questo testamento per questa versione.",
     gospel: "Vangelo",
     psalm: "Salmo",
@@ -150,6 +175,11 @@ const STR = {
     language: "Língua",
     contact: "Contacto",
     settings: "Definições",
+    colors: "Cores",
+    hue: "Matiz",
+    saturation: "Saturação",
+    value: "Valor",
+    reset: "Repor",
     empty: "Nenhum livro neste testamento para esta versão.",
     gospel: "Evangelho",
     psalm: "Salmo",
@@ -176,6 +206,11 @@ const STR = {
     language: "Taal",
     contact: "Contact",
     settings: "Instellingen",
+    colors: "Kleuren",
+    hue: "Tint",
+    saturation: "Verzadiging",
+    value: "Helderheid",
+    reset: "Resetten",
     empty: "Geen boek in dit testament voor deze versie.",
     gospel: "Evangelie",
     psalm: "Psalm",
@@ -202,6 +237,11 @@ const STR = {
     language: "Språk",
     contact: "Kontakt",
     settings: "Inställningar",
+    colors: "Färger",
+    hue: "Nyans",
+    saturation: "Mättnad",
+    value: "Ljusstyrka",
+    reset: "Återställ",
     empty: "Ingen bok i detta testamente för denna version.",
     gospel: "Evangelium",
     psalm: "Psalm",
@@ -228,6 +268,11 @@ const STR = {
     language: "Språk",
     contact: "Kontakt",
     settings: "Innstillinger",
+    colors: "Farger",
+    hue: "Kulør",
+    saturation: "Metning",
+    value: "Lysstyrke",
+    reset: "Tilbakestill",
     empty: "Ingen bok i dette testamentet for denne versjonen.",
     gospel: "Evangelium",
     psalm: "Salme",
@@ -254,6 +299,11 @@ const STR = {
     language: "Kieli",
     contact: "Yhteys",
     settings: "Asetukset",
+    colors: "Värit",
+    hue: "Sävy",
+    saturation: "Kylläisyys",
+    value: "Kirkkaus",
+    reset: "Nollaa",
     empty: "Ei kirjaa tässä testamentissa tälle käännökselle.",
     gospel: "Evankeliumi",
     psalm: "Psalmi",
@@ -280,6 +330,11 @@ const STR = {
     language: "Nyelv",
     contact: "Kapcsolat",
     settings: "Beállítások",
+    colors: "Színek",
+    hue: "Árnyalat",
+    saturation: "Telítettség",
+    value: "Érték",
+    reset: "Visszaállítás",
     empty: "Nincs könyv ebben a szövetségben ehhez a változathoz.",
     gospel: "Evangélium",
     psalm: "Zsoltár",
@@ -306,6 +361,11 @@ const STR = {
     language: "Jazyk",
     contact: "Kontakt",
     settings: "Nastavení",
+    colors: "Barvy",
+    hue: "Odstín",
+    saturation: "Sytost",
+    value: "Jas",
+    reset: "Obnovit",
     empty: "V tomto zákoně není pro tuto verzi žádná kniha.",
     gospel: "Evangelium",
     psalm: "Žalm",
@@ -332,6 +392,11 @@ const STR = {
     language: "Jezik",
     contact: "Kontakt",
     settings: "Podešavanja",
+    colors: "Boje",
+    hue: "Nijansa",
+    saturation: "Zasićenost",
+    value: "Vrednost",
+    reset: "Resetuj",
     empty: "Nema knjige u ovom zavetu za ovu verziju.",
     gospel: "Jevanđelje",
     psalm: "Psalam",
@@ -358,6 +423,11 @@ const STR = {
     language: "Язык",
     contact: "Контакт",
     settings: "Настройки",
+    colors: "Цвета",
+    hue: "Оттенок",
+    saturation: "Насыщенность",
+    value: "Яркость",
+    reset: "Сброс",
     empty: "В этом завете нет книги для этой версии.",
     gospel: "Евангелие",
     psalm: "Псалом",
@@ -384,6 +454,11 @@ const STR = {
     language: "Γλώσσα",
     contact: "Επικοινωνία",
     settings: "Ρυθμίσεις",
+    colors: "Χρώματα",
+    hue: "Απόχρωση",
+    saturation: "Κορεσμός",
+    value: "Τιμή",
+    reset: "Επαναφορά",
     empty: "Κανένα βιβλίο σε αυτή τη διαθήκη για αυτή την έκδοση.",
     gospel: "Ευαγγέλιο",
     psalm: "Ψαλμός",
@@ -410,6 +485,11 @@ const STR = {
     language: "Lingua",
     contact: "Contactus",
     settings: "Optiones",
+    colors: "Colores",
+    hue: "Color",
+    saturation: "Saturatio",
+    value: "Valor",
+    reset: "Restitue",
     empty: "Nullus liber in hoc testamento pro hac versione.",
     gospel: "Evangelium",
     psalm: "Psalmus",
@@ -436,6 +516,11 @@ const STR = {
     language: "שפה",
     contact: "יצירת קשר",
     settings: "הגדרות",
+    colors: "צבעים",
+    hue: "גוון",
+    saturation: "רוויה",
+    value: "בהירות",
+    reset: "איפוס",
     empty: "אין ספר בברית זו לגרסה זו.",
     gospel: "בשורה",
     psalm: "מזמור",
@@ -462,6 +547,11 @@ const STR = {
     language: "اللغة",
     contact: "تواصل",
     settings: "الإعدادات",
+    colors: "الألوان",
+    hue: "الصبغة",
+    saturation: "التشبع",
+    value: "القيمة",
+    reset: "إعادة",
     empty: "لا كتاب في هذا العهد لهذه الترجمة.",
     gospel: "إنجيل",
     psalm: "مزمور",
@@ -488,6 +578,11 @@ const STR = {
     language: "语言",
     contact: "联系",
     settings: "设置",
+    colors: "颜色",
+    hue: "色相",
+    saturation: "饱和度",
+    value: "明度",
+    reset: "重置",
     empty: "此译本在这一约中没有书卷。",
     gospel: "福音",
     psalm: "诗篇",
@@ -514,6 +609,11 @@ const STR = {
     language: "言語",
     contact: "連絡",
     settings: "設定",
+    colors: "色",
+    hue: "色相",
+    saturation: "彩度",
+    value: "明度",
+    reset: "リセット",
     empty: "この約には、この訳の書がありません。",
     gospel: "福音書",
     psalm: "詩編",
@@ -540,6 +640,11 @@ const STR = {
     language: "Wika",
     contact: "Contact",
     settings: "Mga setting",
+    colors: "Mga kulay",
+    hue: "Hue",
+    saturation: "Saturation",
+    value: "Value",
+    reset: "I-reset",
     empty: "Walang aklat sa tipang ito para sa bersiyong ito.",
     gospel: "Ebanghelyo",
     psalm: "Awit",
@@ -1162,11 +1267,12 @@ export function bookAbbr(id, fallback = "") {
 }
 
 const COLOR_KEY = "lsb-ui-colors";
-const COLOR_FACTORY = { h: -118, s: 40, v: -2 };
+const COLOR_FACTORY = { h: -118, s: 48, v: -7 };
+/* --bg brightness locked (H/S only). Frames also take V. */
 const GRAYS = [
-  ["--bg", 0x13],
-  ["--bg-elevated", 0x1c],
-  ["--bg-soft", 0x26],
+  ["--bg", 0x03, false],
+  ["--bg-elevated", 0x1c, true],
+  ["--bg-soft", 0x26, true],
 ];
 
 function clamp(n, min, max) {
@@ -1217,13 +1323,13 @@ function hsvToRgb(h, s, v) {
 
 function applyTint(tint) {
   const root = document.documentElement;
-  const neutral = tint.s === 0 && tint.v === 0;
-  for (const [name, base] of GRAYS) {
-    if (neutral) {
+  for (const [name, base, useV] of GRAYS) {
+    const dv = useV ? tint.v : 0;
+    if (tint.s === 0 && dv === 0) {
       root.style.removeProperty(name);
       continue;
     }
-    const value = clamp((base / 255) * 100 + tint.v, 0, 100);
+    const value = clamp((base / 255) * 100 + dv, 0, 100);
     const [r, g, b] = hsvToRgb(tint.h, tint.s / 100, value / 100);
     root.style.setProperty(name, `rgb(${r} ${g} ${b})`);
   }
@@ -1353,17 +1459,18 @@ function openUiLangMenu(anchor) {
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "ui-color-toggle";
-  toggle.textContent = "COLORS";
+  toggle.textContent = t("colors");
   toggle.setAttribute("aria-expanded", "false");
   const fold = document.createElement("div");
   fold.className = "ui-color-fold";
   const specs = [
-    ["Hue", "h", -180, 180, 1],
-    ["Saturation", "s", 0, 100, 1],
-    ["Value", "v", -40, 40, 1],
+    ["hue", "h", -180, 180, 1],
+    ["saturation", "s", 0, 100, 1],
+    ["value", "v", -40, 40, 1],
   ];
   const sliders = {};
-  for (const [label, key, min, max, step] of specs) {
+  for (const [labelKey, key, min, max, step] of specs) {
+    const label = t(labelKey);
     const row = document.createElement("label");
     row.className = "ui-color-row";
     const name = document.createElement("span");
@@ -1387,7 +1494,7 @@ function openUiLangMenu(anchor) {
   const reset = document.createElement("button");
   reset.type = "button";
   reset.className = "ui-color-reset";
-  reset.textContent = "Reset";
+  reset.textContent = t("reset");
   reset.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1419,6 +1526,9 @@ function openUiLangMenu(anchor) {
   foot.append(contact);
   menu.append(foot);
   document.body.append(menu);
+  const syncSticky = () => {
+    colors.style.bottom = `${foot.offsetHeight}px`;
+  };
   const place = () => {
     const rect = anchor.getBoundingClientRect();
     const width = menu.getBoundingClientRect().width;
@@ -1426,16 +1536,14 @@ function openUiLangMenu(anchor) {
     left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
     menu.style.left = `${left}px`;
     menu.style.top = `${rect.bottom + 4}px`;
+    syncSticky();
   };
   const reveal = () => {
     place();
-    const contactH = foot.offsetHeight;
     const top = menu.getBoundingClientRect().top;
     const cap = Math.max(160, Math.floor(window.innerHeight - top - 12));
-    const need = colors.offsetHeight + contactH + 4;
-    menu.style.maxHeight = `${Math.min(cap, Math.max(menu.clientHeight, need))}px`;
-    const visible = menu.clientHeight - contactH;
-    menu.scrollTop = Math.max(0, colors.offsetTop + colors.offsetHeight - visible);
+    menu.style.maxHeight = `${cap}px`;
+    syncSticky();
   };
   place();
   anchor.setAttribute("aria-expanded", "true");
