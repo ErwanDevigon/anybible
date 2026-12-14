@@ -520,19 +520,53 @@ function headingFor(bookId, span) {
   return verses ? `${shortTitle}. ${chap}, ${verses}` : `${shortTitle}. ${chap}`;
 }
 
-export function memoLabel(bookId, span) {
+export function memoParts(bookId, span) {
   const fallback = BOOK_BY_ID[bookId]?.short || "";
   const short =
     bookId === "psaumes" || bookId === "psaume-151"
       ? fallback || "Ps"
       : bookAbbr(bookId, fallback);
-  const ch = span.chapter;
-  if (short) return `${short} ${ch}`;
+  const ch = String(span.chapter);
+  if (short) return { sig: short, ch };
   const fromIndex = indexCache?.books?.find((b) => b.id === bookId)?.title;
   const title = displayBookTitle(
     fromIndex || BOOK_BY_ID[bookId]?.title || bookId
   );
-  return `${stripGospelPrefix(title)} ${ch}`;
+  return { sig: stripGospelPrefix(title), ch };
+}
+
+export function memoLabel(bookId, span) {
+  const { sig, ch } = memoParts(bookId, span);
+  return `${sig} ${ch}`;
+}
+
+/** Fill the chapter bubble: one-line pill on desktop, two-line stack on narrow. */
+export function applyMemoLabel(memo, bookId, span) {
+  if (!memo) return;
+  const parts =
+    span && typeof span === "object" && "sig" in span
+      ? { sig: String(span.sig || ""), ch: String(span.ch || "") }
+      : memoParts(bookId, span);
+  const label = parts.sig ? `${parts.sig} ${parts.ch}` : parts.ch;
+  memo.setAttribute("aria-label", label);
+  // Desktop (last-commit shape): single text node inside the round pill.
+  if (!document.body.classList.contains("is-narrow")) {
+    if (memo.querySelector(":scope > .parallel-memo-sig")) memo.replaceChildren();
+    if (memo.textContent !== label) memo.textContent = label;
+    return;
+  }
+  let sigEl = memo.querySelector(":scope > .parallel-memo-sig");
+  let chEl = memo.querySelector(":scope > .parallel-memo-ch");
+  if (!sigEl || !chEl) {
+    memo.replaceChildren();
+    sigEl = document.createElement("span");
+    sigEl.className = "parallel-memo-sig";
+    chEl = document.createElement("span");
+    chEl.className = "parallel-memo-ch";
+    memo.append(sigEl, chEl);
+  }
+  sigEl.textContent = parts.sig;
+  chEl.textContent = parts.ch;
 }
 
 function assignLanes(hits) {
@@ -565,7 +599,7 @@ function cardHost(edition, bookId, span, kind) {
   memo.className = "parallel-memo";
   memo.hidden = true;
   memo.href = head.href;
-  memo.textContent = memoLabel(bookId, span);
+  applyMemoLabel(memo, bookId, span);
   art._memo = memo;
   const shield = document.createElement("div");
   shield.className = "parallel-memo-shield";
@@ -736,13 +770,24 @@ async function foldBoxes(boxes, { instant = false, rails = [] } = {}) {
   for (const el of boxes) emptyCards(el);
 }
 
+/** Narrow: park stroke lane 0 just past the viewport right edge. */
+function narrowRailPark(root) {
+  if (!document.body.classList.contains("is-narrow") || !root) return 0;
+  const rr = root.getBoundingClientRect();
+  return Math.max(0, window.innerWidth - rr.right + 2);
+}
+
 function applyRailSpan(root) {
   let max = -1;
   root.querySelectorAll(":scope > .parallel-rail").forEach((rail) => {
     const lane = rail._lane || 0;
     if (lane > max) max = lane;
   });
-  const px = max < 0 ? 0 : RAIL_INSET + max * RAIL_LANE + 6;
+  let px = max < 0 ? 0 : RAIL_INSET + max * RAIL_LANE + 6;
+  if (max >= 0) {
+    const park = narrowRailPark(root);
+    if (park) px = park + max * RAIL_LANE + 6;
+  }
   root.style.setProperty("--rail-span", `${px}px`);
 }
 
@@ -769,6 +814,59 @@ function edgeRight(el) {
     if (i < kids.length - 1) edge += gap;
   }
   return right;
+}
+
+/**
+ * Lowest --swipe-x (most negative) so the open citation tree can sit in the
+ * viewport slot. Nothing open → 0. Uses edgeRight (target margins), not the
+ * live animated rect alone.
+ * @param {HTMLElement|null|undefined} root
+ */
+function touchEdgePx() {
+  const probe = document.createElement("div");
+  probe.style.cssText =
+    "position:absolute;visibility:hidden;width:var(--touch-edge, 1.25rem);pointer-events:none";
+  document.body.appendChild(probe);
+  const w = probe.getBoundingClientRect().width;
+  probe.remove();
+  return w > 4 ? w : 20;
+}
+
+export function stageMinSwipe(root) {
+  if (!root || !document.body.classList.contains("is-narrow")) return 0;
+  const open = root.querySelector(":scope > .parallel-cards.is-open");
+  if (!open) return 0;
+  const swipe = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+  const layoutRight = edgeRight(root) - swipe;
+  // Park the open frame fully in the slot (no reserved gutter).
+  const minX = window.innerWidth - layoutRight;
+  return Math.min(0, minX);
+}
+
+/** Narrow: a thin right-edge strip still opens the nearest off-screen stroke. */
+function gutterRailAt(clientX, clientY) {
+  const edgeLeft = window.innerWidth - touchEdgePx();
+  if (clientX < edgeLeft - 4) return null;
+  const rails = [...document.querySelectorAll(".parallel-rail")].filter((rail) => {
+    const r = rail.getBoundingClientRect();
+    if (r.width <= 0 && r.height <= 0) return false;
+    const top = r.top;
+    const bottom = Math.max(r.bottom, top + 44);
+    return clientY >= top - 2 && clientY <= bottom + 2;
+  });
+  if (!rails.length) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const rail of rails) {
+    const r = rail.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const dist = Math.abs(cx - clientX);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = rail;
+    }
+  }
+  return best;
 }
 
 async function hideOpenCards(container, { instant = false } = {}) {
@@ -958,7 +1056,18 @@ function placeFrameMemo(memo, home, first, last, head, shield) {
   }
   const num = first.querySelector(":scope > .verse-num");
   const numBox = num && num.getBoundingClientRect().width > 0 ? num.getBoundingClientRect() : null;
-  const edge = (numBox ? numBox.left : firstBox.left) + 16;
+  const narrow = document.body.classList.contains("is-narrow");
+  // Desktop: right edge near the verse-num column. Narrow: pin left gutter at 4px
+  // (showMemo uses translateX(-100%), so pass right-edge = 4 + width).
+  let edge;
+  if (narrow) {
+    const w = memo.offsetWidth || 18;
+    const swipe =
+      parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+    edge = Math.round(Math.max(0, swipe) + 4 + w);
+  } else {
+    edge = numBox ? numBox.left + 16 : firstBox.left + 16;
+  }
   const top = bubbleTop(visibleFrameTop(home, first), verseLineTop(last));
   showMemo(memo, home, edge, top);
   const pin = Math.round(chromeTop() + 6);
@@ -990,6 +1099,7 @@ function ensureMemoTrack(host) {
   memo._home = track;
   memo._card = host;
   track._pair = host;
+  track._memo = memo;
   return memo;
 }
 
@@ -999,31 +1109,79 @@ function memoColumnKey(host) {
   return "chapter";
 }
 
-function ensureChapterMemo(pair) {
-  const label = pair.querySelector(":scope > .verse-line > .chapter-label[id]");
-  if (!label?.id) return null;
-  if (!pair._memo) {
-    const memo = document.createElement("a");
-    memo.className = "parallel-memo";
-    memo.hidden = true;
-    pair._memo = memo;
+/** One floating chapter bubble per column of a compared chapter. */
+function ensureColumnMemos(pair) {
+  const labels = [
+    ...pair.querySelectorAll(":scope > .verse-line > .chapter-label[data-col]"),
+  ];
+  const head = labels.find((label) => label.classList.contains("is-card-head"))
+    ? pair.querySelector(":scope > .verse-line")
+    : null;
+  const heads = head
+    ? [...head.querySelectorAll(":scope > .chapter-label[data-col]")]
+    : labels;
+  if (!pair._colMemos) pair._colMemos = new Map();
+  const live = new Set();
+  const slots = [];
+  for (const label of heads) {
+    const col = label.dataset.col;
+    if (!col || live.has(col)) continue;
+    live.add(col);
+    let slot = pair._colMemos.get(col);
+    if (!slot?.track?.isConnected) {
+      const memo = document.createElement("a");
+      memo.className = "parallel-memo";
+      memo.hidden = true;
+      const track = document.createElement("div");
+      track.className = "chapter-memo-track";
+      track.appendChild(memo);
+      document.body.appendChild(track);
+      slot = { memo, track };
+      pair._colMemos.set(col, slot);
+      memo._home = track;
+      memo._card = pair;
+      track._pair = pair;
+      track._memo = memo;
+    }
+    slot.col = col;
+    slot.label = label;
+    slot.memo._col = col;
+    const n = label.dataset.chapter || pair.dataset.chapter || "";
+    const siglum = label.dataset.siglum || "";
+    applyMemoLabel(slot.memo, null, {
+      sig: siglum || String(n),
+      ch: siglum ? String(n) : "",
+    });
+    const anchor =
+      label.id ||
+      pair.querySelector(":scope > .verse-line > .chapter-label[id]")?.id ||
+      "";
+    const href = anchor ? `#${anchor}` : "";
+    if (href && slot.memo.getAttribute("href") !== href) slot.memo.href = href;
+    slots.push(slot);
   }
-  const memo = ensureMemoTrack(pair);
-  if (!memo) return null;
-  memo._col = label.dataset.col || "";
-  const n = label.dataset.chapter || label.id.slice(1);
-  const siglum = label.dataset.siglum || "";
-  const text = siglum ? `${siglum} ${n}` : String(n);
-  if (memo.textContent !== text) memo.textContent = text;
-  const href = `#${label.id}`;
-  if (memo.getAttribute("href") !== href) memo.href = href;
-  return memo;
+  for (const [col, slot] of pair._colMemos) {
+    if (live.has(col)) continue;
+    slot.track?.remove();
+    pair._colMemos.delete(col);
+  }
+  // Drop the old single-column bubble if it is still around.
+  if (pair._memoTrack && pair._memoTrack !== slots[0]?.track) {
+    pair._memoTrack.remove();
+    pair._memoTrack = null;
+    pair._memo = null;
+  }
+  return slots;
 }
 
 /** Drop bubbles whose card was removed (date change, dropped chapter). */
 export function releaseFloatingMemos(root) {
   const scope = root || document;
   scope.querySelectorAll(".parallel-card, .reading-card, .chapter-pair").forEach((card) => {
+    if (card._colMemos) {
+      card._colMemos.forEach((slot) => slot.track?.remove());
+      card._colMemos = null;
+    }
     if (card._memoTrack) {
       card._memoTrack.remove();
       card._memoTrack = null;
@@ -1201,7 +1359,7 @@ function kickFlight() {
     const sy = window.scrollY;
     const now = performance.now();
     document.querySelectorAll(".chapter-memo-track").forEach((track) => {
-      const memo = track._pair?._memo;
+      const memo = track._memo || track._pair?._memo;
       if (!memo || memo._mode !== "flight") return;
       placeFlight(track, memo, sy);
       if (memo._mode === "flight" && now - memo._flightT0 < FLIGHT_MS) live = true;
@@ -1337,7 +1495,7 @@ function seatChapterMemos() {
   const viewH = window.innerHeight;
   document.querySelectorAll(".chapter-memo-track").forEach((track) => {
     const g = track._geom;
-    const memo = track._pair?._memo;
+    const memo = track._memo || track._pair?._memo;
     if (!g || !memo || track.style.visibility === "hidden") return;
     const y1 = g.y1 - sy;
     const pin = g.pin;
@@ -1380,23 +1538,33 @@ function placeChapterMemos() {
     if (!track._pair?.isConnected) track.remove();
   });
   const prevEnd = new Map();
-  const hosts = [
-    ...document.querySelectorAll(".chapter-pair"),
-    ...document.querySelectorAll(".reading-card, .parallel-card"),
-  ];
-  for (const host of hosts) {
-    const memo = host.classList.contains("chapter-pair")
-      ? ensureChapterMemo(host)
-      : ensureMemoTrack(host);
+  const jobs = [];
+  document.querySelectorAll(".chapter-pair").forEach((pair) => {
+    for (const slot of ensureColumnMemos(pair)) {
+      jobs.push({
+        host: pair,
+        memo: slot.memo,
+        track: slot.track,
+        col: slot.col,
+        key: `ch:${pair.dataset.chapter || ""}:${slot.col}`,
+      });
+    }
+  });
+  document.querySelectorAll(".reading-card, .parallel-card").forEach((host) => {
+    const memo = ensureMemoTrack(host);
     const track = host._memoTrack;
-    if (!memo || !track) continue;
-    const key = memoColumnKey(host);
+    if (!memo || !track) return;
+    jobs.push({ host, memo, track, col: null, key: memoColumnKey(host) });
+  });
+  for (const job of jobs) {
+    const { host, memo, track } = job;
+    const key = job.key;
     if (!cardMemoOpen(host)) {
       track.style.visibility = "hidden";
       continue;
     }
     const ends = host.classList.contains("chapter-pair")
-      ? chapterEnds(host, memo._col)
+      ? chapterEnds(host, job.col || memo._col)
       : frameEnds(host, null);
     if (!ends) continue;
     const [first, last] = ends;
@@ -1423,8 +1591,14 @@ function placeChapterMemos() {
     const tailLines = first === last ? headLines : measureVerseLines(last);
     const lineH = headLines.lineH || tailLines.lineH || 32;
     const textEnd = Math.round(tailLines.textEnd + window.scrollY);
-    // Track origin is the bubble's left. The right edge stays on the verse numbers.
-    const left = Math.round(a.left + window.scrollX + 16 - w);
+    // Track origin is the bubble's left. Desktop: right edge on the verse numbers.
+    // Narrow: 4px from this column's left edge, so each cadre carries its bubble.
+    const narrow = document.body.classList.contains("is-narrow");
+    const inset = narrow ? 0 : 16;
+    let left = Math.round(a.left + window.scrollX + inset - w);
+    if (narrow) {
+      left = Math.round(first.getBoundingClientRect().left + window.scrollX + 4);
+    }
     const pin = Math.round(chromeTop() + 6);
     track._clipping = anchor.clipping;
     track._prevTextEnd = prevEnd.has(key) ? prevEnd.get(key) : null;
@@ -1446,7 +1620,11 @@ function placeChapterMemos() {
     if (memo._mode === "flight" || memo._mode === "pinned") {
       memo._pin = pin;
       if (memo._mode === "flight") memo._flightPin = pin;
-      memo.style.left = `${Math.round(a.left + 16 - w)}px`;
+      const pinInset = document.body.classList.contains("is-narrow") ? 0 : 16;
+      const memoLeft = document.body.classList.contains("is-narrow")
+        ? Math.round(first.getBoundingClientRect().left + 4)
+        : Math.round(a.left + pinInset - w);
+      memo.style.left = `${memoLeft}px`;
     } else if (memo._pin !== pin) {
       memo._pin = pin;
       memo.style.top = `${pin}px`;
@@ -1622,8 +1800,10 @@ class ParallelHost {
     const last = shown[shown.length - 1];
     const top = first.getBoundingClientRect().top - rr.top;
     const height = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
-    const left =
-      this.anchorRight() - rr.left + RAIL_INSET + (h.lane || 0) * RAIL_LANE;
+    const park = narrowRailPark(this.root);
+    const left = park
+      ? window.innerWidth - rr.left + 2 + (h.lane || 0) * RAIL_LANE
+      : this.anchorRight() - rr.left + RAIL_INSET + (h.lane || 0) * RAIL_LANE;
     return { top, height, left, lane: h.lane || 0 };
   }
 
@@ -2033,7 +2213,10 @@ function bindGlobal() {
   });
 
   document.addEventListener("click", (e) => {
-    const rail = e.target.closest(".parallel-rail");
+    let rail = e.target.closest(".parallel-rail");
+    if (!rail && document.body.classList.contains("is-narrow")) {
+      rail = gutterRailAt(e.clientX, e.clientY);
+    }
     if (!rail) return;
     e.preventDefault();
     e.stopPropagation();
@@ -2042,22 +2225,38 @@ function bindGlobal() {
     rail._open?.();
   });
 
-  document.addEventListener("lsb:ui-lang", () => {
+  function refreshMemoLabels() {
     document.querySelectorAll(".parallel-card, .reading-card").forEach((card) => {
       const bookId = card.dataset.bookId;
       const span = card._span;
       const memo = card._memo;
-      if (!bookId) return;
+      if (!bookId || !memo) return;
       if (span) {
         const head = card.querySelector(":scope > .parallel-card-head");
         if (head) head.textContent = headingFor(bookId, span);
-        if (memo) memo.textContent = memoLabel(bookId, span);
+        applyMemoLabel(memo, bookId, span);
         return;
       }
       const ch = card.dataset.chapter;
-      if (memo && ch) memo.textContent = memoLabel(bookId, { chapter: +ch });
+      if (ch) applyMemoLabel(memo, bookId, { chapter: +ch });
     });
-  });
+    document.querySelectorAll(".chapter-pair").forEach((pair) => {
+      ensureColumnMemos(pair).forEach((slot) => {
+        const label = slot.label;
+        const n = label?.dataset.chapter || pair.dataset.chapter || "";
+        const siglum = label?.dataset.siglum || "";
+        applyMemoLabel(slot.memo, null, {
+          sig: siglum || String(n),
+          ch: siglum ? String(n) : "",
+        });
+      });
+    });
+    placeChapterMemos();
+    scheduleMemos();
+  }
+
+  document.addEventListener("lsb:ui-lang", refreshMemoLabels);
+  document.addEventListener("lsb:narrow", refreshMemoLabels);
 
   window.addEventListener("scroll", () => {
     seatChapterMemos();

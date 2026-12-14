@@ -1311,19 +1311,13 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   margin: 0 var(--space-2);
 }
 
-/* Choose-book page */
+/* Choose-book page — two cards per row (same rhythm as accueil). */
 .choose-grid {
   display: grid;
   gap: var(--space-4);
-  grid-template-columns: 1fr;
+  grid-template-columns: 1fr 1fr;
   max-width: 36rem;
   margin-inline: auto;
-}
-
-@media (min-width: 560px) {
-  .choose-grid {
-    grid-template-columns: 1fr 1fr;
-  }
 }
 
 .choose-card {
@@ -1454,18 +1448,27 @@ body.lecteur-page[data-book] .edition-pane.is-current {
 }
 
 .canon-grid {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
+  width: min(100%, 42rem);
+  margin-inline: auto;
+}
+
+@media (min-width: 960px) {
+  .canon-grid {
+    grid-template-columns: repeat(3, 1fr);
+    width: min(100%, 54rem);
+  }
 }
 
 .canon-card {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 10rem;
-  max-width: 18rem;
+  min-width: 0;
+  max-width: none;
+  width: 100%;
   min-height: 2.6rem;
   padding: 0.45rem 0.7rem;
   border-radius: var(--radius-sm);
@@ -1673,6 +1676,10 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   position: absolute;
   z-index: 7;
   left: 0.55rem;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.28em;
   width: max-content;
   max-width: calc(100% - 1.1rem);
   margin: 0;
@@ -1693,6 +1700,16 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   box-shadow: 0 0.25rem 0.8rem rgba(0, 0, 0, 0.35);
   opacity: 0;
   transition: opacity 420ms var(--ease);
+}
+
+.parallel-memo-sig,
+.parallel-memo-ch {
+  display: inline;
+  min-width: 0;
+}
+
+.parallel-memo-ch:empty {
+  display: none;
 }
 
 .chapter-memo-track {
@@ -1829,17 +1846,553 @@ body.lecteur-page[data-book] .edition-pane.is-current {
 }
 
 @media (max-width: 720px) {
+  /*
+   * Full-bleed column. Citation strokes sit just past the right edge;
+   * the chapter rail sits just past the left. A slight horizontal pan
+   * brings either into the slot (--swipe-x).
+   */
+  :root {
+    --touch-gutter: 0px;
+    --touch-edge: 1.25rem;
+  }
+
+  body.has-editions,
+  body.has-active-edition,
+  body.lecteur-page[data-book] {
+    --edition-col: calc(100vw - var(--safe-left) - var(--safe-right));
+    --edition-step: calc(var(--edition-col) + var(--edition-gap));
+    --edition-bar-h: 1.35rem;
+  }
+
+  body.lecteur-page[data-book] {
+    padding-left: 0;
+  }
+
+  body.lecteur-page[data-book] > .site-header,
+  body.lecteur-page[data-book] > .reader-chrome {
+    margin-left: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  /* Beat desktop `body.lecteur-page[data-book] > .site-header` (min-height 2.2rem). */
+  body.lecteur-page[data-book] > .site-header {
+    height: 1.35rem;
+    min-height: 1.35rem;
+    max-height: 1.35rem;
+    padding: 0 max(0.35rem, var(--safe-right)) 0 max(0.35rem, var(--safe-left));
+    overflow: hidden;
+  }
+
+  body.lecteur-page[data-book] .edition-pane.is-current {
+    margin-left: 0;
+  }
+
   .edition-name-stage,
   .edition-stage {
     margin-left: calc(
-      (100vw - var(--edition-col)) / 2 -
-        (var(--edition-count, 1) - 1) * var(--edition-step)
+      var(--safe-left) - (var(--edition-count, 1) - 1) * var(--edition-step)
     );
   }
 
-  .edition-name-stage p.is-primary .parallels-toggle {
-    left: auto;
-    right: 0;
+  /* Chapter rail: peek from the left when alone; sit in the inter-column
+   * gutter when comparing (--rail-left, class is-between). */
+  body.lecteur-page[data-book] > .chapter-rail {
+    left: calc(-1 * var(--rail-w) + var(--rail-x, 0px));
+    top: calc(var(--chrome-h) + var(--safe-top) + 3.35rem);
+  }
+
+  body.lecteur-page[data-book] > .chapter-rail.is-between {
+    left: var(--rail-left, 0px);
+  }
+
+  /* Chapter bubble: keep side pad, more air top/bottom around the label.
+   * Fixed min-width so Jn / Es share the same left gutter and num gap. */
+  .parallel-memo {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.06rem;
+    padding: 0.5rem 0.1rem;
+    border-radius: 0.28rem;
+    white-space: normal;
+    text-align: center;
+    line-height: 1;
+    min-width: 1.1rem;
+    box-sizing: border-box;
+    max-width: none;
+    overflow: hidden;
+    box-shadow: none;
+  }
+
+  .parallel-memo-sig,
+  .parallel-memo-ch {
+    display: block;
+  }
+
+  .parallel-memo-sig {
+    font-size: 0.48rem;
+    letter-spacing: 0.01em;
+  }
+
+  .parallel-memo-ch {
+    font-size: 0.6rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+
+  .reading-card {
+    padding-left: 0.08rem;
+    padding-right: 0.3rem;
+  }
+
+  /* Narrow verse gutter: slim num col, bubble right edge flush with digits. */
+  .verse,
+  .reading-card .verse,
+  .chapter-mask .verse,
+  .chapter-pair .verse {
+    grid-template-columns: 0.55rem minmax(0, 1fr);
+    column-gap: 0.06rem;
+  }
+
+  .verse-num {
+    text-align: center;
+    padding-top: 0.12em;
+    font-size: 0.62rem;
+  }
+
+  /*
+   * Kill the floating chapter card on narrow: full-bleed, no side rails,
+   * short head/foot so the text block does not hover in the viewport.
+   * Left pad clears the pinned bubble (~4px + min-width 1.1rem).
+   */
+  .chapter-pair > .verse-line > .chapter-label,
+  .chapter-pair > .verse-line > .verse {
+    padding-left: 1.35rem;
+    padding-right: 0.55rem;
+    border-left: none;
+    border-right: none;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .chapter-pair > .verse-line > .is-card-head {
+    border-top: none;
+    border-radius: 0;
+    padding-top: 0.35rem;
+  }
+
+  .chapter-pair > .verse-line > .is-card-foot {
+    border-bottom: none;
+    border-radius: 0;
+    padding-bottom: 0.35rem;
+  }
+
+  .edition-stage .chapter-label {
+    padding-bottom: 0.35rem;
+  }
+
+  .chapter-rail a {
+    min-height: 1.65rem;
+    padding: 0.2em 0;
+    font-size: 0.82rem;
+  }
+
+  .ui-gear,
+  .messe-date-step,
+  .edition-remove-col-btn {
+    min-height: 1.35rem;
+    min-width: 1.35rem;
+  }
+
+  .edition-name-btn,
+  .edition-add-col-btn,
+  .parallels-toggle-btn {
+    min-height: 1.35rem;
+  }
+
+  .edition-add-col-btn,
+  .edition-remove-col-btn,
+  .parallels-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.4rem;
+  }
+
+  /* Balanced header: brand | center | links — same type scale. */
+  .site-header {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: center;
+    column-gap: 0.4rem;
+    height: 1.35rem;
+    min-height: 1.35rem;
+    max-height: 1.35rem;
+    padding: 0 max(0.35rem, var(--safe-right)) 0 max(0.35rem, var(--safe-left));
+    overflow: hidden;
+  }
+
+  .site-header > .brand,
+  .site-header > .brand-block {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    font-size: 0.62rem;
+    letter-spacing: 0.06em;
+  }
+
+  .header-center .edition-name-btn,
+  .header-center .volume-menu-btn,
+  .header-books .volume-menu-btn {
+    font-size: 0.62rem;
+    min-height: 0;
+    height: 1.2rem;
+    padding: 0 0.12rem;
+    line-height: 1.2rem;
+  }
+
+  .site-header > .header-center,
+  .site-header > .header-books {
+    max-height: 1.25rem;
+  }
+
+  .ui-gear {
+    width: 1.25rem;
+    height: 1.25rem;
+    min-width: 1.25rem;
+    min-height: 1.25rem;
+  }
+
+  .site-header > .header-center,
+  .site-header > .nav-center,
+  .site-header > .header-books,
+  .site-header > .header-volume {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    max-width: min(52vw, 14rem);
+  }
+
+  /* True optical center: date overlays the middle, brand/gear stay on the sides. */
+  .site-header > .messe-date-slot {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-self: center;
+    align-self: center;
+    z-index: 1;
+    max-width: min(48vw, 12.5rem);
+    pointer-events: none;
+  }
+
+  .site-header > .messe-date-slot .messe-date-nav {
+    pointer-events: auto;
+  }
+
+  .site-header > .brand,
+  .site-header > .brand-block,
+  .site-header > .nav-links {
+    z-index: 2;
+  }
+
+  .site-header > .nav-links {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    gap: 0.2rem;
+    align-items: center;
+  }
+
+  /* On messe itself the date already occupies the header; hide the redundant link. */
+  body.messe-page .nav-links a[href*="messe"] {
+    display: none;
+  }
+
+  /* Lire: keep Messe du jour reachable in the top bar. */
+  body.lecteur-page[data-book] .nav-links a[href*="messe"] {
+    display: inline;
+    white-space: nowrap;
+  }
+
+  .site-header a,
+  .nav-links a,
+  .header-translation,
+  .edition-name-btn,
+  .parallels-toggle-btn,
+  .edition-add-col-btn,
+  .messe-date-text,
+  .messe-date-nav {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+  }
+
+  body.messe-page .active-edition-bar .edition-name-btn {
+    font-size: 0.62rem;
+    letter-spacing: 0.05em;
+    font-weight: 500;
+  }
+
+  .nav-links a {
+    white-space: nowrap;
+  }
+
+  .header-translation {
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .messe-date-slot {
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+    width: max-content;
+    max-width: min(52vw, 14rem);
+  }
+
+  .messe-date-nav.is-header-date {
+    height: 1.45rem;
+    grid-template-columns: 1.25rem minmax(0, max-content) 1.25rem;
+    column-gap: 0.15rem;
+    font-size: 0.68rem;
+  }
+
+  .ui-gear svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .testament-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem 0.85rem;
+    height: auto;
+    min-height: 1.45rem;
+    padding: 0.2rem max(0.45rem, var(--safe-right)) 0.25rem
+      max(0.45rem, var(--safe-left));
+  }
+
+  .testament-link {
+    font-size: 0.72rem;
+  }
+
+  body.lecteur-page:not([data-book]) .active-edition-bar:not(.is-compared) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: auto;
+    min-height: 1.85rem;
+    padding: 0.1rem max(0.45rem, var(--safe-right)) 0.15rem
+      max(0.45rem, var(--safe-left));
+    overflow: hidden;
+  }
+
+  body.lecteur-page:not([data-book]) .active-edition-bar:not(.is-compared) .edition-bar-blurb,
+  body.lecteur-page:not([data-book]) .active-edition-bar:not(.is-compared) .edition-bar-spacer {
+    display: none;
+  }
+
+  body.lecteur-page:not([data-book]) .active-edition-bar:not(.is-compared) .testament-inline,
+  body.lecteur-page:not([data-book]) .active-edition-bar:not(.is-compared) .edition-bar-center {
+    justify-self: center;
+    width: auto;
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem 0.85rem;
+  }
+
+  /* Gospel name bar: same rhythm as messe — comparer | edition | suggestions. */
+  .edition-name-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    height: var(--edition-bar-h);
+    min-height: var(--edition-bar-h);
+    padding: 0 max(0.4rem, var(--safe-right)) 0 max(0.4rem, var(--safe-left));
+    overflow: hidden;
+  }
+
+  .edition-name-bar > .edition-add-col {
+    position: static;
+    transform: none;
+    flex: 0 0 auto;
+    width: auto;
+    height: 100%;
+    margin: 0;
+  }
+
+  /* One name at a time in the bar — no sliding multi-col stage. */
+  .edition-name-bar > .edition-name-stage {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    max-width: 100%;
     margin-left: 0;
+    transform: none;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    grid-template-columns: none;
+  }
+
+  .edition-name-stage p {
+    display: none;
+    min-width: 0;
+    overflow: hidden;
+    min-height: var(--edition-bar-h);
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .edition-name-stage p.is-bar-current {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding-inline: 0;
+  }
+
+  .edition-name-stage p.is-bar-current .edition-name-cluster {
+    min-width: 0;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .edition-name-stage p.is-bar-current .parallels-toggle,
+  .active-edition-bar .parallels-toggle {
+    position: static;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    margin: 0;
+    flex: 0 0 auto;
+    max-width: none;
+    overflow: hidden;
+    height: 100%;
+  }
+
+  .parallels-toggle-btn {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    font-size: 0.62rem;
+  }
+
+  .edition-name-btn {
+    font-size: 0.62rem;
+  }
+
+  .edition-add-col-btn {
+    font-size: 0.62rem;
+  }
+
+  .reader-chrome {
+    overflow: hidden;
+  }
+
+  /*
+   * Messe bar 2: comparer | edition name(s) | suggestions.
+   * Date is seated in the site-header on narrow (see seatDateInHeader).
+   */
+  body.messe-page .active-edition-bar:not(.is-compared),
+  body.messe-page .active-edition-bar.is-compared {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    height: var(--edition-bar-h);
+    min-height: var(--edition-bar-h);
+    padding: 0 max(0.45rem, var(--safe-right)) 0 max(0.45rem, var(--safe-left));
+    overflow: hidden;
+  }
+
+  body.messe-page .active-edition-bar:not(.is-compared) .edition-bar-spacer,
+  body.messe-page .active-edition-bar:not(.is-compared) .edition-bar-blurb {
+    display: none;
+  }
+
+  body.messe-page .active-edition-bar:not(.is-compared) .edition-add-col.is-inline,
+  body.messe-page .active-edition-bar.is-compared > .edition-add-col,
+  body.messe-page .active-edition-bar.is-compared > .messe-compare-date > .edition-add-col {
+    position: static;
+    left: auto;
+    transform: none;
+    flex: 0 0 auto;
+    height: 100%;
+    margin: 0;
+  }
+
+  body.messe-page .active-edition-bar:not(.is-compared) .edition-name-cluster,
+  body.messe-page .active-edition-bar:not(.is-compared) .edition-bar-center:not(.messe-date-nav) {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+  }
+
+  body.messe-page .active-edition-bar:not(.is-compared) .parallels-toggle,
+  body.messe-page .active-edition-bar.is-compared .parallels-toggle {
+    position: static;
+    left: auto;
+    margin: 0;
+    flex: 0 0 auto;
+    max-width: none;
+    height: 100%;
+  }
+
+  body.messe-page .active-edition-bar.is-compared > .messe-compare-date {
+    flex: 0 0 auto;
+    min-width: 0;
+    width: auto;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    column-gap: 0.25rem;
+    grid-template-columns: auto;
+  }
+
+  body.messe-page .active-edition-bar.is-compared > .messe-compare-date .edition-bar-blurb,
+  body.messe-page .active-edition-bar.is-compared > .messe-compare-date .edition-bar-spacer,
+  body.messe-page .active-edition-bar.is-compared > .messe-compare-date .messe-date-nav {
+    display: none;
+  }
+
+  body.messe-page .active-edition-bar.is-compared > .edition-name-stage {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .messe-date-label {
+    min-width: 0;
+    width: max-content;
+    max-width: 100%;
+  }
+
+  .messe-date-text {
+    white-space: nowrap;
+    font-size: 0.62rem;
+  }
+
+  .messe-date-nav {
+    font-size: 0.62rem;
+  }
+
+  .messe-date-step {
+    min-width: 1.2rem;
+    width: 1.2rem;
   }
 }

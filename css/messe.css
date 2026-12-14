@@ -64,17 +64,116 @@ body.messe-page {
 }
 
 @media (max-width: 720px) {
-  .messe-page .edition-add-col.is-inline {
-    left: calc((100vw - var(--lire-col)) / 2);
+  body.messe-page {
+    --touch-gutter: 0px;
+    --edition-col: calc(100vw - var(--safe-left) - var(--safe-right));
+    --edition-step: calc(var(--edition-col) + var(--edition-gap));
+    --edition-bar-h: 1.35rem;
+  }
+
+  .messe-page .site-main {
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+    padding-inline: var(--safe-left) var(--safe-right);
+  }
+
+  body.messe-page.is-compared .edition-name-stage,
+  body.messe-page.is-compared .reading-row.is-compared {
+    margin-left: calc(
+      var(--safe-left) - (var(--edition-count, 1) - 1) * var(--edition-step)
+    );
+  }
+
+  body.messe-page.is-compared .messe-hero,
+  body.messe-page.is-compared .status-msg {
+    width: var(--edition-col);
+    margin-left: var(--safe-left);
+  }
+
+  .readings {
+    justify-items: stretch;
+  }
+
+  .reading-row:not(.is-compared) {
+    width: var(--edition-col);
+    max-width: var(--edition-col);
+  }
+
+  .reading-row:not(.is-compared) > .reading-card {
+    flex-basis: var(--edition-col);
+  }
+
+  /* Match lire: bubble left ~4px; nums follow in a slim column. */
+  .reading-card {
+    padding: 0.45rem 0.35rem 0.45rem 0.08rem;
+  }
+
+  .reading-card .verse {
+    padding-left: 1.35rem;
+  }
+
+  .messe-page .site-main {
+    padding-top: 0.15rem;
+  }
+
+  .messe-hero {
+    margin: 0.05rem 0 0.15rem;
+    padding: 0 0.5rem;
+  }
+
+  .messe-liturgical {
+    font-size: 0.62rem;
+    line-height: 1.15;
+    margin: 0;
+    letter-spacing: 0.01em;
+    color: var(--text-mute);
+    font-weight: 400;
+  }
+
+  .active-edition-bar.is-compared {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    height: var(--edition-bar-h);
+    min-height: var(--edition-bar-h);
+    overflow: hidden;
+  }
+
+  .messe-compare-date {
+    min-height: 0;
+    height: 100%;
+    column-gap: 0.15rem;
+    padding: 0 0.2rem;
+  }
+
+  .messe-compare-date .parallels-toggle,
+  .active-edition-bar.is-compared > .edition-add-col {
+    position: static;
+    transform: none;
+    left: auto;
+    margin: 0;
+    max-width: none;
+  }
+
+  .active-edition-bar.is-compared > .edition-name-stage {
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
   }
 }
 
 .active-edition-bar.is-compared {
   display: flex;
-  flex-direction: column;
-  height: auto;
   padding: 0;
   align-items: stretch;
+}
+
+@media (min-width: 721px) {
+  .active-edition-bar.is-compared {
+    flex-direction: column;
+    height: auto;
+  }
 }
 
 .messe-compare-date {
@@ -194,4 +293,17 @@ a.reading-ref:hover {
 .reading-mask-host {
   margin-top: var(--space-1);
   overflow-anchor: none;
+}
+
+/* After base .reading-card padding so narrow left gutter matches lire. */
+@media (max-width: 720px) {
+  body.messe-page .reading-card {
+    padding: 0.4rem 0.3rem 0.4rem 0.06rem;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  body.messe-page .reading-card .verse {
+    padding-left: 1.35rem;
+  }
 }

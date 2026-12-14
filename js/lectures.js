@@ -42,14 +42,16 @@ export function shiftIsoDate(iso, days) {
   return dt.toISOString().slice(0, 10);
 }
 
-export function formatDateFr(isoDate) {
+/** @param {string} isoDate @param {{ short?: boolean }} [opts] */
+export function formatDateFr(isoDate, opts = {}) {
   const [y, m, d] = isoDate.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  const short = !!opts.short;
   return new Intl.DateTimeFormat(intlLocale(), {
-    weekday: "long",
+    weekday: short ? "short" : "long",
     day: "numeric",
-    month: "long",
-    year: "numeric",
+    month: short ? "short" : "long",
+    year: short ? "2-digit" : "numeric",
     timeZone: "UTC",
   }).format(dt);
 }

@@ -17,6 +17,7 @@ import {
   writeQumranChoice,
 } from "./data-loader.js";
 import { abeggCredit, canonPhrase, closeUiLangMenu, getUiLang, mountUiGear, othersLabel, sectionLabel, t, uiLangName } from "./i18n.js";
+import { syncNarrow } from "./gestures.js";
 
 export const EDITION_SEGOND = "segond-1910";
 export const EDITION_OSTERVALD = "ostervald";
@@ -100,8 +101,13 @@ function setParallelsMaster(on) {
 }
 
 function syncParallelsTrigger() {
+  const narrow = document.body.classList.contains("is-narrow");
+  const label = t("suggestions");
+  const short = narrow ? label.split(/\s+/)[0] : label;
   document.querySelectorAll(".parallels-toggle-btn").forEach((btn) => {
     btn.classList.toggle("is-active", anyParallelKindOn());
+    if (btn.textContent !== short) btn.textContent = short;
+    btn.setAttribute("aria-label", label);
   });
 }
 
@@ -498,6 +504,8 @@ function mountComparedEditionBar(pool, order, opts) {
   if (header) header.after(bar);
   else document.body.prepend(bar);
   syncParallelsTrigger();
+  ensureCompareSeatWatch();
+  seatCompareControl();
   return bar;
 }
 
@@ -572,6 +580,24 @@ export function mountActiveEditionBar(available = EDITION_STACK, opts = {}) {
         blurb.replaceWith(add);
       }
     }
+  } else if (opts.columns || opts.barCenter) {
+    // Narrow messe: comparer | edition | suggestions (date seated in header).
+    bar.append(blurb);
+    if (opts.barCenter) {
+      const mid = opts.barCenter;
+      mid.classList.add("edition-bar-center");
+      // Date may be moved to the header; keep a home node in the bar.
+      bar.append(mid);
+    }
+    bar.append(editionNameCluster(btn, null), spacer);
+    if (opts.parallels) bar.append(mountParallelsToggle());
+    if (opts.columns) {
+      const add = mountAddColumn(pool, order || [active]);
+      if (add) {
+        add.classList.add("is-inline");
+        blurb.replaceWith(add);
+      }
+    }
   } else {
     bar.append(
       blurb,
@@ -612,6 +638,37 @@ function mountAddColumn(pool, used) {
   });
   nav.append(btn);
   return nav;
+}
+
+/** Park Compare on the untransformed bar in narrow; restore onto col 0 when wide. */
+function seatCompareControl() {
+  const narrow = syncNarrow();
+  const bar =
+    document.querySelector(".edition-name-bar") ||
+    document.querySelector(".active-edition-bar.is-compared");
+  if (!bar) return;
+  const stage = bar.querySelector(":scope > .edition-name-stage");
+  if (!stage) return;
+  const first = stage.querySelector(":scope > p");
+  if (!first) return;
+  const add =
+    bar.querySelector(":scope > .edition-add-col:not(.is-inline)") ||
+    stage.querySelector(".edition-add-col:not(.is-inline)");
+  if (!add) return;
+  if (narrow) {
+    if (add.parentElement === bar) return;
+    const dateRow = bar.querySelector(":scope > .messe-compare-date");
+    if (dateRow) dateRow.append(add);
+    else bar.insertBefore(add, stage);
+    return;
+  }
+  if (add.parentElement !== first) first.append(add);
+}
+
+function ensureCompareSeatWatch() {
+  if (document.documentElement.dataset.compareSeatBound) return;
+  document.documentElement.dataset.compareSeatBound = "1";
+  document.addEventListener("lsb:narrow", seatCompareControl);
 }
 
 function mountRemoveColumn(colIndex, pool) {
@@ -1142,7 +1199,12 @@ export function mountReaderChrome({ title, bookId, labels, available, peers } = 
     if (colIndex === labels.length - 1) wrap.append(mountParallelsToggle());
     stage.append(wrap);
   });
+  // Narrow bar shows one label; start on the primary (viewport) column.
+  (stage.querySelector(":scope > p.is-primary") || stage.querySelector(":scope > p:last-child"))
+    ?.classList.add("is-bar-current");
   nameBar.append(stage);
+  // Let gestures reflow the chapter rail into the compare gutter.
+  document.body.dispatchEvent(new CustomEvent("lsb:pan", { detail: { x: 0 } }));
 
   const chrome = document.createElement("div");
   chrome.className = "reader-chrome";
@@ -1157,6 +1219,8 @@ export function mountReaderChrome({ title, bookId, labels, available, peers } = 
   requestAnimationFrame(syncHeaderHeight);
 
   syncParallelsTrigger();
+  ensureCompareSeatWatch();
+  seatCompareControl();
   return { nameBar, chrome };
 }
 

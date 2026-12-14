@@ -12,14 +12,67 @@ import { bookHref } from "./books.js";
 import { t } from "./i18n.js";
 import {
   formatFullRef,
-  memoLabel,
+  applyMemoLabel,
   attachExcerptParallels,
   prepareParallels,
   releaseFloatingMemos,
+  stageMinSwipe,
 } from "./parallels.js";
+import { isNarrow, syncNarrow } from "./gestures.js";
 
-/** Widest French mass date. The slot stays this wide so the triangles do not move. */
+/** Widest French mass date (long / short). Slot width keeps the triangles still. */
 const DATE_SLOT = "mercredi 30 septembre 2026";
+const DATE_SLOT_SHORT = "mer. 30 sept. 26";
+
+const CHROME_OPTS = {
+  parallels: true,
+  dated: true,
+  showBlurb: false,
+  columns: true,
+};
+
+function chromeOpts(dateNav) {
+  // Narrow: date lives in the site-header; edition name stays in the bar.
+  // Wide: edition name lifts into the header; date stays in the bar center.
+  return {
+    ...CHROME_OPTS,
+    lift: !isNarrow(),
+    barCenter: dateNav,
+  };
+}
+
+/** Park the mass date in the top header on narrow (even spacing, no clash with versions). */
+function seatDateInHeader(dateNav) {
+  const header = document.querySelector(".site-header");
+  if (!header || !dateNav) return;
+  const narrow = isNarrow();
+  let home = dateNav._barHome;
+  if (!home) {
+    home = dateNav.parentElement;
+    dateNav._barHome = home;
+  }
+  if (narrow) {
+    let slot = header.querySelector(".messe-date-slot");
+    if (!slot) {
+      slot = document.createElement("div");
+      slot.className = "messe-date-slot header-center";
+      const old =
+        header.querySelector(".header-center") ||
+        header.querySelector(".nav-center");
+      if (old) old.replaceWith(slot);
+      else header.insertBefore(slot, header.querySelector(".nav-links"));
+    }
+    if (dateNav.parentElement !== slot) slot.appendChild(dateNav);
+    dateNav.classList.remove("edition-bar-center");
+    dateNav.classList.add("is-header-date");
+  } else {
+    dateNav.classList.remove("is-header-date");
+    dateNav.classList.add("edition-bar-center");
+    const slot = header.querySelector(".messe-date-slot");
+    if (home && dateNav.parentElement !== home) home.appendChild(dateNav);
+    slot?.remove();
+  }
+}
 
 function dateStep(dir) {
   const btn = el("button", "messe-date-step");
@@ -59,16 +112,16 @@ async function init() {
   if (!listEl) return;
 
   mountSwipeNav();
+  syncNarrow();
   const available = await listVersionIds();
   const pool = available.length ? available : EDITION_STACK;
-  mountActiveEditionBar(pool, {
-    parallels: true,
-    lift: true,
-    barCenter: dateNav,
-    dated: true,
-    showBlurb: false,
-    columns: true,
-  });
+  const remountChrome = () => {
+    mountActiveEditionBar(pool, chromeOpts(dateNav));
+    // Remember bar home before seating into the header.
+    if (!dateNav._barHome) dateNav._barHome = dateNav.parentElement;
+    seatDateInHeader(dateNav);
+  };
+  remountChrome();
 
   /** @type {MaskDilatation[]} */
   const masks = [];
@@ -157,21 +210,34 @@ async function init() {
 
   function clampSwipe() {
     const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
-    const row = listEl.querySelector(".reading-row.is-compared");
-    const card = row?.querySelector(".reading-card");
-    if (!card) {
+    const compared = listEl.querySelector(".reading-row.is-compared");
+    const narrow = document.body.classList.contains("is-narrow");
+    const openRow =
+      compared ||
+      [...listEl.querySelectorAll(".reading-row")].find((r) =>
+        r.querySelector(":scope > .parallel-cards.is-open")
+      );
+    let maxX = 0;
+    let minX = 0;
+    if (compared) {
+      const card = compared.querySelector(".reading-card");
+      if (card) {
+        const gap = parseFloat(getComputedStyle(compared).columnGap) || 0;
+        const n = compared.querySelectorAll(":scope > .reading-card").length;
+        maxX = Math.max(0, n - 1) * (card.getBoundingClientRect().width + gap);
+      }
+    }
+    if (narrow && openRow) minX = stageMinSwipe(openRow);
+    if (!compared && minX === 0) {
       if (x) {
         document.body.style.setProperty("--swipe-x", "0px");
         document.body.dataset.swipeBase = "0";
       }
       return;
     }
-    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
-    const n = row.querySelectorAll(":scope > .reading-card").length;
-    const maxX = Math.max(0, n - 1) * (card.getBoundingClientRect().width + gap);
     let next = x;
     if (x > maxX) next = maxX;
-    if (x < 0) next = 0;
+    if (x < minX) next = minX;
     if (next !== x) {
       document.body.style.setProperty("--swipe-x", `${next}px`);
       document.body.dataset.swipeBase = String(next);
@@ -209,14 +275,7 @@ async function init() {
       row.classList.toggle("is-compared", left.length > 1);
     }
     if (!removed) return false;
-    mountActiveEditionBar(pool, {
-      parallels: true,
-      lift: true,
-      barCenter: dateNav,
-      dated: true,
-      showBlurb: false,
-      columns: true,
-    });
+    remountChrome();
     restorePlace(hold);
     clampSwipe();
     document.dispatchEvent(new CustomEvent("lsb:layout"));
@@ -241,7 +300,13 @@ async function init() {
       const memo = el("a", "parallel-memo");
       memo.href = link?.href || "#";
       memo.hidden = true;
-      memo.textContent = source._memo?.textContent || link?.textContent || "";
+      if (source._memo) {
+        memo.replaceChildren(...[...source._memo.childNodes].map((n) => n.cloneNode(true)));
+        const aria = source._memo.getAttribute("aria-label");
+        if (aria) memo.setAttribute("aria-label", aria);
+      } else if (source.dataset.bookId && source.dataset.chapter) {
+        applyMemoLabel(memo, source.dataset.bookId, { chapter: +source.dataset.chapter });
+      }
       card.appendChild(memo);
       card._memo = memo;
     }
@@ -344,14 +409,7 @@ async function init() {
       added += 1;
     }
     if (!added) return false;
-    mountActiveEditionBar(pool, {
-      parallels: true,
-      lift: true,
-      barCenter: dateNav,
-      dated: true,
-      showBlurb: false,
-      columns: true,
-    });
+    remountChrome();
     restorePlace(hold);
     clampSwipe();
     document.dispatchEvent(new CustomEvent("lsb:layout"));
@@ -369,15 +427,7 @@ async function init() {
   });
   document.addEventListener("lsb:ui-lang", () => {
     dateNav.setAttribute("aria-label", t("massDate"));
-    renderNav(currentDate);
-    mountActiveEditionBar(pool, {
-      parallels: true,
-      lift: true,
-      barCenter: dateNav,
-      dated: true,
-      showBlurb: false,
-      columns: true,
-    });
+    remountChrome();
     listEl.querySelectorAll(".reading-card").forEach((card) => {
       const node = card.querySelector(".reading-type");
       if (!node || !card.dataset.readingType) return;
@@ -446,10 +496,11 @@ async function init() {
       next.classList.add("is-idle");
       next.setAttribute("aria-hidden", "true");
     }
+    const short = document.body.classList.contains("is-narrow");
     const label = el("span", "messe-date-label");
-    const sizer = el("span", "messe-date-sizer", DATE_SLOT);
+    const sizer = el("span", "messe-date-sizer", short ? DATE_SLOT_SHORT : DATE_SLOT);
     sizer.setAttribute("aria-hidden", "true");
-    label.append(sizer, el("span", "messe-date-text", formatDateFr(iso)));
+    label.append(sizer, el("span", "messe-date-text", formatDateFr(iso, { short })));
     dateNav.append(prev, label, next);
   }
 
@@ -508,14 +559,7 @@ async function init() {
     const editions = orderedEditions(pool);
     await Promise.all(editions.map((id) => prepareParallels(id)));
     if (token !== paintToken) return;
-    mountActiveEditionBar(pool, {
-      parallels: true,
-      lift: true,
-      barCenter: dateNav,
-      dated: true,
-      showBlurb: false,
-      columns: true,
-    });
+    remountChrome();
     maskObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -579,7 +623,7 @@ async function init() {
           const memo = el("a", "parallel-memo");
           memo.href = a.href;
           memo.hidden = true;
-          memo.textContent = memoLabel(reading.ref.bookId, {
+          applyMemoLabel(memo, reading.ref.bookId, {
             chapter: reading.ref.chapter,
           });
           card.appendChild(memo);
@@ -705,6 +749,11 @@ async function init() {
     currentDate = dateFromUrl();
     renderNav(currentDate);
     paint(currentDate);
+  });
+
+  document.body.addEventListener("lsb:narrow", () => {
+    remountChrome();
+    renderNav(currentDate);
   });
 
   renderNav(currentDate);

@@ -6,7 +6,7 @@ import {
   rankFallback,
 } from "./data-loader.js";
 import { renderAlignedBook, patchAlignedBook, parseHash } from "./render-evangile.js";
-import { mountParallels } from "./parallels.js";
+import { mountParallels, stageMinSwipe } from "./parallels.js";
 import { jumpToElement, veilNow, glideToElement } from "./fade-nav.js";
 import { mountChapterRail } from "./chapter-rail.js";
 import { mountSwipeNav } from "./swipe-nav.js";
@@ -153,6 +153,24 @@ async function init() {
       return Math.max(280, window.innerWidth * 0.72);
     }
 
+    function clampSwipeX(maxX) {
+      const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+      let minX = 0;
+      if (document.body.classList.contains("is-narrow")) {
+        const openPair = [...document.querySelectorAll(".chapter-pair")].find((p) =>
+          p.querySelector(":scope > .parallel-cards.is-open")
+        );
+        if (openPair) minX = stageMinSwipe(openPair);
+      }
+      let next = x;
+      if (x > maxX) next = maxX;
+      if (x < minX) next = minX;
+      if (next !== x) {
+        document.body.style.setProperty("--swipe-x", `${next}px`);
+        document.body.dataset.swipeBase = String(next);
+      }
+    }
+
     let lastEditions = [];
     let shownIds = [];
     let columnsReady = false;
@@ -214,12 +232,7 @@ async function init() {
         document.querySelector(".book-end")?.remove();
         wrapCurrentPane(loaded[loaded.length - 1]);
         const step = editionStepPx();
-        const maxX = Math.max(0, loaded.length - 1) * step;
-        const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
-        if (x > maxX) {
-          document.body.style.setProperty("--swipe-x", `${maxX}px`);
-          document.body.dataset.swipeBase = String(maxX);
-        }
+        clampSwipeX(Math.max(0, loaded.length - 1) * step);
         const renderToken = bodyEl._renderToken;
         requestAnimationFrame(() => {
           if (bodyEl._renderToken !== renderToken) return;
@@ -245,12 +258,7 @@ async function init() {
       wrapCurrentPane(loaded[loaded.length - 1]);
 
       const step = editionStepPx();
-      const maxX = Math.max(0, loaded.length - 1) * step;
-      const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
-      if (x > maxX) {
-        document.body.style.setProperty("--swipe-x", `${maxX}px`);
-        document.body.dataset.swipeBase = String(maxX);
-      }
+      clampSwipeX(Math.max(0, loaded.length - 1) * step);
 
       if (!railApi) {
         const primaryBook = books[loaded[loaded.length - 1]];

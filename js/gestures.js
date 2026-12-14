@@ -1,13 +1,45 @@
 /**
  * Mouse: MMB grab-pan. LMB is ordinary text selection (one column).
  * Touch still pans. A trackpad's horizontal wheel pans the same way.
- * Vertical = document scroll. Horizontal = slide on a wider virtual stage;
- * release keeps the offset. No page change.
+ * Vertical = document scroll. Horizontal = slide on a wider virtual stage.
+ * Arrow keys and a committed touch swipe snap to the next frame edge-to-edge;
+ * a slight pan can leave a peek offset. Wheel stays free.
  */
 
 const SLOP = 8;
+/** Touch needs a clearer horizontal intent than the 8px slop, or reading scrolls get stolen. */
+const TOUCH_AXIS_SLOP = 12;
+const TOUCH_AXIS_BIAS = 1.25;
+export const NARROW_MQ = "(max-width: 720px)";
 const IGNORE =
   "input, textarea, select, option, button, a, .edition-name-bar, .active-edition-bar, .book-title-bar, .chapter-rail, .edition-menu, .parallels-menu, .volume-menu, .qumran-menu, .qumran-ms-btn, .ui-gear, .ui-lang-menu, .testament-bar, .site-header, .reader-chrome, .header-center, .header-books, .parallels-toggle, .parallels-toggle-btn, .edition-add-col, .edition-add-col-btn, .edition-remove-col, .edition-remove-col-btn, .parallel-rail, .parallel-stamp";
+
+export function isNarrow() {
+  return document.body.classList.contains("is-narrow");
+}
+
+function applyNarrow(mq = window.matchMedia(NARROW_MQ)) {
+  const narrow = mq.matches;
+  const was = document.body.classList.contains("is-narrow");
+  document.body.classList.toggle("is-narrow", narrow);
+  if (was !== narrow) {
+    document.dispatchEvent(new CustomEvent("lsb:narrow"));
+  }
+  return narrow;
+}
+
+export function syncNarrow() {
+  bindNarrowWatch();
+  return applyNarrow();
+}
+
+function bindNarrowWatch() {
+  if (document.documentElement.dataset.narrowBound) return;
+  document.documentElement.dataset.narrowBound = "1";
+  const mq = window.matchMedia(NARROW_MQ);
+  applyNarrow(mq);
+  mq.addEventListener("change", () => applyNarrow(mq));
+}
 
 function readX(root) {
   return parseFloat(root.style.getPropertyValue("--swipe-x")) || 0;
@@ -119,6 +151,7 @@ function caretInCol(x, y, col) {
  * @returns {() => void} dispose
  */
 export function bindGrabPan(root = document.body) {
+  bindNarrowWatch();
   let sess = null;
   let blockClick = false;
   /** @type {"x"|"y"|null} */
@@ -133,12 +166,6 @@ export function bindGrabPan(root = document.body) {
     if (e.button !== 1) return;
     if (e.target.closest("input, textarea, select, option")) return;
     e.preventDefault();
-  }
-
-  function setX(px) {
-    root.style.setProperty("--swipe-x", `${px}px`);
-    setProgress(root, px);
-    root.dispatchEvent(new CustomEvent("lsb:pan", { detail: { x: px } }));
   }
 
   function stepPx() {
@@ -158,6 +185,207 @@ export function bindGrabPan(root = document.body) {
       return sample.getBoundingClientRect().width + gap;
     }
     return Math.max(240, window.innerWidth * 0.42);
+  }
+
+  function editionCount() {
+    return (
+      parseInt(
+        getComputedStyle(document.body).getPropertyValue("--edition-count").trim(),
+        10
+      ) || 1
+    );
+  }
+
+  function clearCompareVars() {
+    document.body.style.removeProperty("--edition-gap");
+    document.body.style.removeProperty("--edition-col");
+    document.body.style.removeProperty("--edition-step");
+    document.body.style.removeProperty("--compare-rail-slot");
+  }
+
+  /**
+   * Narrow compare: columns stay full-bleed (text at the screen edge).
+   * The gap between them is exactly the rail width, so the rail sits in that
+   * seam — just off-screen when a cadre is snapped, between the two frames
+   * while swiping — and never on the text.
+   */
+  function syncCompareGap() {
+    const book = document.body.matches(".lecteur-page[data-book]");
+    if (!isNarrow() || !book || editionCount() < 2) {
+      clearCompareVars();
+      return;
+    }
+    document.body.style.setProperty("--edition-gap", "var(--rail-w, 2.4rem)");
+    document.body.style.removeProperty("--edition-col");
+    document.body.style.removeProperty("--edition-step");
+    document.body.style.removeProperty("--compare-rail-slot");
+  }
+
+  /**
+   * Narrow chapter rail:
+   * - 1 edition: peek from the left with a small positive swipe.
+   * - compare: sit in the gap between cadres (no overlap with text).
+   */
+  function placeRailBetween(rail, railW) {
+    const boxes = [];
+    const seen = new Set();
+    document.querySelectorAll(".chapter-pair .verse[data-col]").forEach((v) => {
+      const col = v.dataset.col;
+      if (!col || seen.has(col)) return;
+      seen.add(col);
+      boxes.push(v.getBoundingClientRect());
+    });
+    boxes.sort((a, b) => a.left - b.left);
+    if (boxes.length < 2) {
+      rail?.classList.remove("is-between");
+      return;
+    }
+    const vw = window.innerWidth;
+    let visIdx = boxes.findIndex((b) => b.left < vw / 2 && b.right > vw / 2);
+    if (visIdx < 0) visIdx = boxes.length - 1;
+    // Prefer the gutter beside the visible cadre (after it toward primary, else before).
+    const order = [];
+    if (visIdx < boxes.length - 1) order.push(visIdx);
+    if (visIdx > 0) order.push(visIdx - 1);
+    for (let i = 0; i < boxes.length - 1; i += 1) {
+      if (!order.includes(i)) order.push(i);
+    }
+    let best = null;
+    for (const i of order) {
+      const gapL = boxes[i].right;
+      const gapR = boxes[i + 1].left;
+      const mid = (gapL + gapR) / 2;
+      if (mid < -railW * 2 || mid > vw + railW * 2) continue;
+      best = { gapL, gapR, mid };
+      break;
+    }
+    if (!best) {
+      rail?.classList.remove("is-between");
+      return;
+    }
+    // Center in the gap, clamped so the rail stays inside it.
+    let left = best.mid - railW / 2;
+    left = Math.max(best.gapL, Math.min(best.gapR - railW, left));
+    rail?.classList.add("is-between");
+    root.style.setProperty("--rail-left", `${Math.round(left)}px`);
+  }
+
+  function syncRailX(px) {
+    const rail = document.querySelector("body.lecteur-page[data-book] > .chapter-rail");
+    if (!isNarrow()) {
+      root.style.removeProperty("--rail-x");
+      root.style.removeProperty("--rail-left");
+      rail?.classList.remove("is-between");
+      document.body.style.removeProperty("--edition-gap");
+      document.body.style.removeProperty("--edition-col");
+      document.body.style.removeProperty("--edition-step");
+      document.body.style.removeProperty("--compare-rail-slot");
+      return;
+    }
+    const prevGap = document.body.style.getPropertyValue("--edition-gap");
+    syncCompareGap();
+    const gapChanged =
+      document.body.style.getPropertyValue("--edition-gap") !== prevGap;
+    const count = editionCount();
+    const railW =
+      (rail?.getBoundingClientRect().width || 0) ||
+      parseFloat(getComputedStyle(document.body).getPropertyValue("--rail-w")) ||
+      38;
+
+    if (count < 2) {
+      rail?.classList.remove("is-between");
+      root.style.removeProperty("--rail-left");
+      const step = stepPx();
+      let railX = 0;
+      if (px > 0 && px < step * 0.45) railX = Math.min(px, railW);
+      root.style.setProperty("--rail-x", `${Math.round(railX)}px`);
+      return;
+    }
+
+    root.style.setProperty("--rail-x", "0px");
+    const place = () => placeRailBetween(rail, railW);
+    if (gapChanged) requestAnimationFrame(place);
+    else place();
+  }
+
+  /** Narrow name bar: show only the edition that fills the viewport. */
+  function syncBarCurrent(px) {
+    const stage = document.querySelector(".edition-name-bar > .edition-name-stage");
+    if (!stage) return;
+    const ps = [...stage.querySelectorAll(":scope > p")];
+    if (!ps.length) return;
+    if (!isNarrow() || ps.length === 1) {
+      ps.forEach((p) => p.classList.add("is-bar-current"));
+      return;
+    }
+    const stops = pageStops().filter((s) => s >= -1);
+    // Nearest stop → page index (0 = primary).
+    let page = 0;
+    let best = Infinity;
+    stops.forEach((s, i) => {
+      const d = Math.abs(s - px);
+      if (d < best) {
+        best = d;
+        page = i;
+      }
+    });
+    page = Math.max(0, Math.min(ps.length - 1, page));
+    const idx = ps.length - 1 - page;
+    ps.forEach((p, i) => p.classList.toggle("is-bar-current", i === idx));
+  }
+
+  function setX(px) {
+    root.style.setProperty("--swipe-x", `${px}px`);
+    setProgress(root, px);
+    syncRailX(px);
+    syncBarCurrent(px);
+    root.dispatchEvent(new CustomEvent("lsb:pan", { detail: { x: px } }));
+  }
+
+  /** Discrete frame stops: home, compare columns, and seated open citations. */
+  function pageStops() {
+    const step = stepPx();
+    const stops = new Set([0]);
+    const count = editionCount();
+    // Each stop parks a cadre flush with the screen. The rail-width gap
+    // stays in the seam, off the visible page.
+    for (let k = 1; k < count; k += 1) stops.add(Math.round(k * step));
+    const swipe = readX(root);
+    const seat =
+      parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--safe-left")
+      ) || 0;
+    document.querySelectorAll(".parallel-cards.is-open").forEach((open) => {
+      const L = open.getBoundingClientRect().left;
+      if (!Number.isFinite(L)) return;
+      // Seat the arriving cadre's left edge on the viewport (safe-left).
+      stops.add(Math.round(swipe - L + seat));
+    });
+    return [...stops].sort((a, b) => a - b);
+  }
+
+  function nearestStop(x, stops) {
+    let best = stops[0] ?? 0;
+    let bestD = Math.abs(best - x);
+    for (const s of stops) {
+      const d = Math.abs(s - x);
+      if (d < bestD) {
+        best = s;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /** dir > 0 → more positive swipe-x (ArrowLeft / drag right). */
+  function stepStop(from, dir) {
+    const stops = pageStops();
+    if (dir > 0) {
+      const hit = stops.find((s) => s > from + 2);
+      return hit ?? stops[stops.length - 1] ?? from;
+    }
+    const hit = [...stops].reverse().find((s) => s < from - 2);
+    return hit ?? stops[0] ?? from;
   }
 
   function wheelPixels(e) {
@@ -213,8 +441,9 @@ export function bindGrabPan(root = document.body) {
     }
     if (document.querySelector(".edition-menu, .parallels-menu")) return;
     e.preventDefault();
-    const delta = e.key === "ArrowLeft" ? stepPx() : -stepPx();
-    const next = readX(root) + delta;
+    const cur = readX(root);
+    const dir = e.key === "ArrowLeft" ? 1 : -1;
+    const next = stepStop(cur, dir);
     root.dataset.swipeBase = String(next);
     setX(next);
   }
@@ -261,13 +490,24 @@ export function bindGrabPan(root = document.body) {
     const dy = e.clientY - sess.y0;
 
     if (!sess.dragging) {
-      if (dx * dx + dy * dy < SLOP * SLOP) return;
-      sess.dragging = true;
-      sess.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-      if (sess.axis === "y" && sess.type !== "mouse") {
+      const touch = sess.type !== "mouse";
+      const slop = touch ? TOUCH_AXIS_SLOP : SLOP;
+      if (dx * dx + dy * dy < slop * slop) return;
+      // Narrow touch: prefer vertical reading unless the gesture is clearly horizontal.
+      if (touch && isNarrow()) {
+        if (!(Math.abs(dx) > TOUCH_AXIS_SLOP && Math.abs(dx) > Math.abs(dy) * TOUCH_AXIS_BIAS)) {
+          abortNative();
+          return;
+        }
+        sess.axis = "x";
+      } else {
+        sess.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      }
+      if (sess.axis === "y" && touch) {
         abortNative();
         return;
       }
+      sess.dragging = true;
       root.classList.add("is-swiping");
       window.getSelection()?.removeAllRanges();
       try {
@@ -290,11 +530,26 @@ export function bindGrabPan(root = document.body) {
   function onUp(e) {
     if (!sess || e.pointerId !== sess.id) return;
     const dragged = sess.dragging;
+    const start = sess.xBase;
+    const touch = sess.type !== "mouse";
     sess = null;
     unbindWindow();
     root.classList.remove("is-swiping");
 
     if (!dragged) return;
+
+    // A real swipe lands on the next cadre. A short pan stays put, so the
+    // chapter rail and the citation strokes can be pulled into view.
+    if (touch || e.pointerType === "mouse") {
+      const cur = readX(root);
+      const delta = cur - start;
+      const threshold = Math.max(200, stepPx() * 0.58);
+      if (Math.abs(delta) >= threshold) {
+        const next = stepStop(start, Math.sign(delta) || (delta >= 0 ? 1 : -1));
+        root.dataset.swipeBase = String(next);
+        setX(next);
+      }
+    }
 
     blockClick = true;
     window.setTimeout(() => {
@@ -361,6 +616,16 @@ export function bindGrabPan(root = document.body) {
   window.addEventListener("keydown", onKey);
   window.addEventListener("wheel", onWheel, { passive: false });
 
+  // Initial chrome sync (name bar + rail) without moving the stage.
+  syncRailX(readX(root));
+  syncBarCurrent(readX(root));
+  const onExternalPan = () => {
+    syncRailX(readX(root));
+    syncBarCurrent(readX(root));
+  };
+  document.body.addEventListener("lsb:pan", onExternalPan);
+  document.addEventListener("lsb:narrow", onExternalPan);
+
   return () => {
     unbindWindow();
     root.removeEventListener("pointerdown", onDown);
@@ -374,10 +639,19 @@ export function bindGrabPan(root = document.body) {
     window.removeEventListener("resize", onResize);
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("wheel", onWheel);
+    document.body.removeEventListener("lsb:pan", onExternalPan);
+    document.removeEventListener("lsb:narrow", onExternalPan);
     window.clearTimeout(wheelTimer);
     root.classList.remove("is-swiping");
     root.style.removeProperty("--swipe-x");
     root.style.removeProperty("--swipe-p");
+    root.style.removeProperty("--rail-x");
+    root.style.removeProperty("--rail-left");
+    document.body.style.removeProperty("--edition-gap");
+    document.body.style.removeProperty("--edition-col");
+    document.body.style.removeProperty("--edition-step");
+    document.body.style.removeProperty("--compare-rail-slot");
+    document.querySelector(".chapter-rail")?.classList.remove("is-between");
     delete root.dataset.swipeReveal;
   };
 }
