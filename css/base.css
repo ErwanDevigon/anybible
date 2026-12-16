@@ -22,8 +22,18 @@ html {
   scroll-behavior: auto;
   overflow-x: hidden;
   overscroll-behavior-x: none;
-  /* Keep the centered date triangles put when a page grows a scrollbar. */
+  /* Android Chrome default tap flash is a blue wash on reading frames. */
+  -webkit-tap-highlight-color: transparent;
+  /* Keep the centered date triangles put when a page grows a scrollbar.
+   * Off under 720px: stable gutter shrinks clientWidth while 100vw/stage
+   * math stay full-bleed, so the lire column and bubble drift left. */
   scrollbar-gutter: stable;
+}
+
+@media (max-width: 720px) {
+  html {
+    scrollbar-gutter: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

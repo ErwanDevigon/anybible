@@ -243,6 +243,17 @@ body.messe-page.is-compared .status-msg {
 
 .reading-card[data-expandable="true"] {
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* tabIndex=0 cards: kill the blue focus flash on touch; keep keyboard ring. */
+.reading-card:focus {
+  outline: none;
+}
+
+.reading-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .reading-card[data-expandable="true"]:hover {

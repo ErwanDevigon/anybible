@@ -665,10 +665,12 @@ export function renderAlignedBook({ editions, container, end = null, priority = 
 
   function onScroll() {
     if (state.lock || state.destroyed) return;
+    if (document.body.classList.contains("is-swiping")) return;
     if (state.raf) return;
     state.raf = requestAnimationFrame(() => {
       state.raf = 0;
       if (state.lock || state.destroyed) return;
+      if (document.body.classList.contains("is-swiping")) return;
       syncWindow();
     });
   }

@@ -177,10 +177,12 @@ export function mountChapterRail({
   };
 
   const onScroll = () => {
+    if (document.body.classList.contains("is-swiping")) return;
     railFromPage();
     if (!spyRaf) spyRaf = requestAnimationFrame(spy);
   };
   const onPan = () => {
+    if (document.body.classList.contains("is-swiping")) return;
     if (!spyRaf) spyRaf = requestAnimationFrame(spy);
   };
   window.addEventListener("scroll", onScroll, { passive: true });

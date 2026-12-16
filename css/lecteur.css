@@ -1722,6 +1722,14 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   overflow: visible;
 }
 
+/* Tracks live on body (outside the stage clip). Hiding them during swipe
+   avoids translate/bake left past the viewport, which inflated innerWidth
+   on Android Chrome when comparing editions. */
+body.is-swiping .chapter-memo-track {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .chapter-memo-track > .parallel-memo {
   position: sticky;
   display: block;
@@ -1850,22 +1858,90 @@ body.lecteur-page[data-book] .edition-pane.is-current {
    * Full-bleed column. Citation strokes sit just past the right edge;
    * the chapter rail sits just past the left. A slight horizontal pan
    * brings either into the slot (--swipe-x).
+   *
+   * (scrollbar-gutter:auto for narrow lives in base.css next to stable.)
    */
   :root {
     --touch-gutter: 0px;
     --touch-edge: 1.25rem;
   }
 
+  /* Prefer native vertical scroll until JS claims a clear horizontal pan. */
+  body.is-narrow {
+    touch-action: pan-y;
+  }
+
+  /*
+   * Horizontal jank (Android): transforming the same box that overflows
+   * inflates document scrollWidth/innerWidth; the browser then fights --swipe-x.
+   * Clip on the viewport-sized parent; pan the child (peeks still work).
+   * Sticky chrome stays outside these boxes (body children) — safe.
+   *
+   * overflow:hidden still makes a scrollport whose *internal* scrollWidth can
+   * exceed clientWidth (citations). touch-action:pan-y + JS scrollLeft lock
+   * stop Chrome from stealing the horizontal gesture into that scrollport.
+   */
+  body.is-narrow > .edition-pane.is-current {
+    overflow: hidden;
+    width: 100%;
+    max-width: 100%;
+    transform: none;
+    will-change: auto;
+    touch-action: pan-y;
+    overscroll-behavior-x: none;
+  }
+
+  body.is-narrow > .edition-pane.is-current > .site-main {
+    transform: translate3d(var(--swipe-x), 0, 0);
+    will-change: transform;
+    touch-action: pan-y;
+  }
+
+  /* Messe: site-main is the body child — clip it, pan .messe-panel inside. */
+  body.is-narrow.messe-page > .site-main {
+    overflow: hidden;
+    width: 100%;
+    max-width: 100%;
+    transform: none;
+    will-change: auto;
+    touch-action: pan-y;
+    overscroll-behavior-x: none;
+  }
+
+  body.is-narrow.messe-page > .site-main > .messe-panel {
+    transform: translate3d(var(--swipe-x), 0, 0);
+    will-change: transform;
+    touch-action: pan-y;
+  }
+
+  body.is-narrow.is-swipe-snap > .edition-pane.is-current > .site-main,
+  body.is-narrow.messe-page.is-swipe-snap > .site-main > .messe-panel {
+    transition: transform var(--swipe-snap-dur, 280ms) var(--swipe-snap-ease, ease),
+      opacity var(--swipe-snap-dur, 280ms) var(--swipe-snap-ease, ease);
+  }
+
+  body.is-narrow.is-swipe-commit > .edition-pane.is-current > .site-main,
+  body.is-narrow.messe-page.is-swipe-commit > .site-main > .messe-panel {
+    transition: transform var(--swipe-commit-dur, 220ms) var(--swipe-commit-ease, ease),
+      opacity var(--swipe-commit-dur, 220ms) var(--swipe-commit-ease, ease);
+  }
+
   body.has-editions,
   body.has-active-edition,
   body.lecteur-page[data-book] {
-    --edition-col: calc(100vw - var(--safe-left) - var(--safe-right));
+    /* Prefer gestures syncNarrow clientWidth pin; CSS fallback without 100vw. */
+    --edition-col: calc(100% - var(--safe-left) - var(--safe-right));
     --edition-step: calc(var(--edition-col) + var(--edition-gap));
     --edition-bar-h: 1.35rem;
   }
 
   body.lecteur-page[data-book] {
     padding-left: 0;
+    width: 100%;
+    max-width: 100%;
+    /* Do NOT set overflow-x here: any non-visible overflow on body
+     * breaks position:sticky for .site-header / .reader-chrome
+     * (Android: bars scroll away). Horizontal clip stays on html. */
   }
 
   body.lecteur-page[data-book] > .site-header,
@@ -1884,7 +1960,10 @@ body.lecteur-page[data-book] .edition-pane.is-current {
     overflow: hidden;
   }
 
+  /* Desktop uses width:100vw to pull under the rail; narrow must match the column. */
   body.lecteur-page[data-book] .edition-pane.is-current {
+    width: var(--edition-col);
+    max-width: 100%;
     margin-left: 0;
   }
 
@@ -1964,7 +2043,8 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   /*
    * Kill the floating chapter card on narrow: full-bleed, no side rails,
    * short head/foot so the text block does not hover in the viewport.
-   * Left pad clears the pinned bubble (~4px + min-width 1.1rem).
+   * Keep --bg-elevated so Couleurs (HLS) still tints the frame; only the
+   * chrome (borders/radius) goes away. Left pad clears the bubble.
    */
   .chapter-pair > .verse-line > .chapter-label,
   .chapter-pair > .verse-line > .verse {
@@ -1973,7 +2053,7 @@ body.lecteur-page[data-book] .edition-pane.is-current {
     border-left: none;
     border-right: none;
     border-radius: 0;
-    background: transparent;
+    background: var(--bg-elevated);
   }
 
   .chapter-pair > .verse-line > .is-card-head {

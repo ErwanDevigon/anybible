@@ -399,6 +399,19 @@ export class MaskDilatation {
   }
 
   /**
+   * lockPage pin must share the layout pipeline with zone height.
+   * A compositor `transform` lags the height change on Android, so one
+   * frame shows the chapter head in the old window (flex-end reflow).
+   * `top` on the relative card stays in layout with max-height.
+   */
+  _applyFracPin() {
+    const el = this.pinEl || this.host;
+    const pin = this._fracPin || 0;
+    el.style.transform = "";
+    el.style.top = pin ? `${pin}px` : "";
+  }
+
+  /**
    * Move the page, or the card, by the same amount the before-zone just
    * grew. The excerpt's screen pixel does not change.
    * @param {number} delta
@@ -407,10 +420,7 @@ export class MaskDilatation {
     if (!delta) return;
     if (this.lockPage) {
       this._fracPin = (this._fracPin || 0) - delta;
-      const el = this.pinEl || this.host;
-      el.style.transform = this._fracPin
-        ? `translate3d(0, ${this._fracPin}px, 0)`
-        : "";
+      this._applyFracPin();
       return;
     }
     window.scrollTo(0, window.scrollY + delta);
@@ -424,6 +434,7 @@ export class MaskDilatation {
     const el = this.pinEl || this.host;
     if (!this._fracPin) {
       el.style.transform = "";
+      el.style.top = "";
       return;
     }
     if (!this.lockPage) {
@@ -431,6 +442,7 @@ export class MaskDilatation {
     }
     this._fracPin = 0;
     el.style.transform = "";
+    el.style.top = "";
   }
 
   /**
@@ -441,6 +453,7 @@ export class MaskDilatation {
    * @returns {number} before-zone growth this step, in device pixels
    */
   _stepZones(e, finish) {
+    const plans = [];
     let beforeDelta = 0;
     for (const z of this.zones) {
       if (z._open) continue;
@@ -451,10 +464,13 @@ export class MaskDilatation {
         if (shown >= (z.height || 0) - 0.5) z._open = true;
       }
       const delta = dest - (z._px || 0);
-      this._holdZone(z, dest);
+      plans.push({ z, dest });
       if (z.kind === "before") beforeDelta += delta;
     }
-    return beforeDelta;
+    // lockPage: pin first so layout height cannot paint ahead of the shift.
+    if (this.lockPage && beforeDelta) this._nudge(beforeDelta);
+    for (const { z, dest } of plans) this._holdZone(z, dest);
+    return this.lockPage ? 0 : beforeDelta;
   }
 
   /**
@@ -479,6 +495,7 @@ export class MaskDilatation {
    *   so a shorter edition does not leave its text behind
    */
   _lockRemainder(sharedBefore = 0) {
+    const plans = [];
     let beforeDelta = 0;
     for (const z of this.zones) {
       const own = snapDevice(z.height || 0);
@@ -488,11 +505,17 @@ export class MaskDilatation {
         z._open = true;
         continue;
       }
-      this._holdZone(z, full);
-      z._open = true;
+      plans.push({ z, full });
       if (z.kind === "before") beforeDelta += full - prev;
     }
-    return beforeDelta;
+    // Off-screen snap is a multi-thousand-px jump. Pin before height so
+    // Android never paints the flex-end chapter head in the old window.
+    if (this.lockPage && beforeDelta) this._nudge(beforeDelta);
+    for (const { z, full } of plans) {
+      this._holdZone(z, full);
+      z._open = true;
+    }
+    return this.lockPage ? 0 : beforeDelta;
   }
 
   /**
@@ -631,6 +654,27 @@ export class MaskDilatation {
     this._markExpanded(true);
   }
 
+  /**
+   * lockPage cards: keep zones frozen after the off-screen snap.
+   * `_releaseZones` clears `is-frozen` and re-enables the CSS max-height
+   * transition; the remainder then animates without pin updates and the
+   * citation glides to the chapter head.
+   */
+  _sealLockPagePin() {
+    if (!this.lockPage) return;
+    for (const z of this.zones) {
+      const n = snapDevice(z._px || 0);
+      z.el.style.setProperty("--mask-height", `${n}px`);
+      z.el.classList.add("is-frozen");
+      z.el.style.height = `${n}px`;
+      z.el.style.maxHeight = `${n}px`;
+      z._px = n;
+    }
+    const before = this.zones.find((z) => z.kind === "before");
+    this._fracPin = before ? -snapDevice(before._px || 0) : 0;
+    this._applyFracPin();
+  }
+
   _driveExpand(targetTop, durationMs) {
     this._stopPin();
     const excerpt = this.excerpt;
@@ -640,16 +684,25 @@ export class MaskDilatation {
       const shared = this._sharedBefore();
       let delta = 0;
       const all = [this, ...(this._followers || [])];
+      const plans = [];
       for (const m of all) {
         for (const z of m.zones) {
           const own = snapDevice(z.height || 0);
           const next = z.kind === "before" ? Math.max(own, shared) : own;
           if (m === this && z.kind === "before") delta += next - (z._px || 0);
-          m._holdZone(z, next);
+          plans.push({ m, z, next });
         }
-        if (m !== this) m._releaseZones();
       }
-      this._nudge(delta + this._releaseZones());
+      if (this.lockPage) this._nudge(delta);
+      for (const { m, z, next } of plans) m._holdZone(z, next);
+      for (const m of all) {
+        if (m === this) continue;
+        if (m.lockPage) m._sealLockPagePin();
+        else this._nudge(m._releaseZones());
+      }
+      if (!this.lockPage) this._nudge(delta);
+      if (this.lockPage) this._sealLockPagePin();
+      else this._nudge(this._releaseZones());
       this._pinExcerpt(targetTop);
       this._notifyLayout();
       this._endRide();
@@ -671,7 +724,15 @@ export class MaskDilatation {
         // in this same turn, then pin once. A second scroll would drag
         // the text.
         this._nudge(this._cohortLock());
-        this._nudge(this._cohortRelease());
+        if (this.lockPage) {
+          this._sealLockPagePin();
+          for (const mate of this._followers || []) {
+            if (mate.lockPage) mate._sealLockPagePin();
+            else this._nudge(mate._releaseZones());
+          }
+        } else {
+          this._nudge(this._cohortRelease());
+        }
         this._pinExcerpt(targetTop);
         this._notifyLayout();
         this._pinRaf = 0;
@@ -888,9 +949,9 @@ export class MaskDilatation {
       this._collapseDone = resolve;
     });
 
-    // Keep transform on lockPage. Instant snap-to-room jumped the cadre
+    // Keep layout pin on lockPage. Instant snap-to-room jumped the cadre
     // title into view before the fold — pin while height goes current → 0.
-    // If the reader scrolled while dilated: unwind transform + scrollY
+    // If the reader scrolled while dilated: unwind top + scrollY
     // on the same ease as the fold, so the cadre settles on the rail
     // instead of vanishing then popping in at the end.
     const restorePage =
@@ -902,7 +963,6 @@ export class MaskDilatation {
     this._prepareCollapse();
 
     const ease = easeFromCss();
-    const el = this.pinEl || this.host;
     const t0 = performance.now();
     const tick = (now) => {
       if (document.body.classList.contains("is-swiping")) {
@@ -919,19 +979,17 @@ export class MaskDilatation {
       const beforeDelta = this._collapseStep(e, done);
       if (restorePage) {
         window.scrollTo(0, fromY + (toY - fromY) * e);
-        const pin = snapDevice(pinFrom * (1 - e));
-        this._fracPin = pin;
-        el.style.transform = pin ? `translate3d(0, ${pin}px, 0)` : "";
+        this._fracPin = snapDevice(pinFrom * (1 - e));
+        this._applyFracPin();
       } else if (!this.lockPage) {
         this._nudge(beforeDelta);
         this._pinExcerpt(excerptTop);
       } else {
-        // The card transform is the before-zone's opposite. Follow the
-        // height we just set so the two cannot drift by a pixel.
+        // Card top is the before-zone's opposite. Follow the height we
+        // just set so the two cannot drift by a pixel.
         const before = this.zones.find((z) => z.kind === "before");
-        const pin = before ? -(before._px || 0) : 0;
-        this._fracPin = pin;
-        el.style.transform = pin ? `translate3d(0, ${pin}px, 0)` : "";
+        this._fracPin = before ? -(before._px || 0) : 0;
+        this._applyFracPin();
       }
       this._notifyLayout();
       if (t < 1) {

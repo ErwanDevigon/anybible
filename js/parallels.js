@@ -4,6 +4,7 @@ import { fetchJson, loadVersionIndex, tryLoadBook, malachiUsesChapter4 } from ".
 import { MaskDilatation } from "./expand.js";
 import { BOOK_BY_ID, bookHref } from "./books.js";
 import { displayBookTitle, parallelKindEnabled } from "./editions.js";
+import { layoutViewportWidth } from "./gestures.js";
 import { bookAbbr, bookTitle, t, versePhrase } from "./i18n.js";
 
 const RAIL_INSET = 8;
@@ -434,7 +435,9 @@ function rangeEls(root, span, col) {
   });
 }
 
+let chromeTopCache = null;
 function chromeTop() {
+  if (chromeTopCache != null) return chromeTopCache;
   const candidates = [
     document.querySelector(".active-edition-bar"),
     document.querySelector(".edition-name-bar"),
@@ -442,8 +445,13 @@ function chromeTop() {
     document.querySelector(".messe-date-nav"),
     document.querySelector(".site-header"),
   ].filter(Boolean);
-  if (!candidates.length) return 0;
-  return Math.max(...candidates.map((el) => el.getBoundingClientRect().bottom));
+  chromeTopCache = candidates.length
+    ? Math.max(...candidates.map((el) => el.getBoundingClientRect().bottom))
+    : 0;
+  return chromeTopCache;
+}
+function invalidateChromeTop() {
+  chromeTopCache = null;
 }
 
 function lireBase() {
@@ -552,7 +560,11 @@ export function applyMemoLabel(memo, bookId, span) {
   // Desktop (last-commit shape): single text node inside the round pill.
   if (!document.body.classList.contains("is-narrow")) {
     if (memo.querySelector(":scope > .parallel-memo-sig")) memo.replaceChildren();
-    if (memo.textContent !== label) memo.textContent = label;
+    if (memo.textContent !== label) {
+      memo.textContent = label;
+      memo._boxW = 0;
+      memo._boxH = 0;
+    }
     return;
   }
   let sigEl = memo.querySelector(":scope > .parallel-memo-sig");
@@ -564,9 +576,15 @@ export function applyMemoLabel(memo, bookId, span) {
     chEl = document.createElement("span");
     chEl.className = "parallel-memo-ch";
     memo.append(sigEl, chEl);
+    memo._boxW = 0;
+    memo._boxH = 0;
   }
-  sigEl.textContent = parts.sig;
-  chEl.textContent = parts.ch;
+  if (sigEl.textContent !== parts.sig || chEl.textContent !== parts.ch) {
+    sigEl.textContent = parts.sig;
+    chEl.textContent = parts.ch;
+    memo._boxW = 0;
+    memo._boxH = 0;
+  }
 }
 
 function assignLanes(hits) {
@@ -746,6 +764,10 @@ function emptyCards(el) {
   delete el.dataset.kind;
   delete el.dataset.itemId;
   delete el._span;
+  el._seatStop = null;
+  el.querySelectorAll(":scope > .parallel-card").forEach((c) => {
+    c._seatStop = null;
+  });
 }
 
 function verseMin(span) {
@@ -770,11 +792,14 @@ async function foldBoxes(boxes, { instant = false, rails = [] } = {}) {
   for (const el of boxes) emptyCards(el);
 }
 
-/** Narrow: park stroke lane 0 just past the viewport right edge. */
+/** Narrow: park stroke lane 0 just past the *visible* viewport right edge.
+ *  Must not use window.innerWidth — Android Chrome inflates it when anything
+ *  overflows, which parks strokes hundreds of px off-screen and widens the page. */
 function narrowRailPark(root) {
   if (!document.body.classList.contains("is-narrow") || !root) return 0;
-  const rr = root.getBoundingClientRect();
-  return Math.max(0, window.innerWidth - rr.right + 2);
+  // Stable gutter past the column — never viewport-relative. A live
+  // `vw - rr.right` rebakes on every swipe/maskpin and jumps open cards.
+  return Math.max(2, touchEdgePx());
 }
 
 function applyRailSpan(root) {
@@ -784,7 +809,11 @@ function applyRailSpan(root) {
     if (lane > max) max = lane;
   });
   let px = max < 0 ? 0 : RAIL_INSET + max * RAIL_LANE + 6;
-  if (max >= 0) {
+  if (max >= 0 && document.body.classList.contains("is-narrow")) {
+    // Even when park computes 0 (column already past the edge), keep a
+    // minimal past-edge span so cards/strokes stay just off-screen.
+    px = Math.max(2, narrowRailPark(root)) + max * RAIL_LANE + 6;
+  } else if (max >= 0) {
     const park = narrowRailPark(root);
     if (park) px = park + max * RAIL_LANE + 6;
   }
@@ -839,13 +868,13 @@ export function stageMinSwipe(root) {
   const swipe = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
   const layoutRight = edgeRight(root) - swipe;
   // Park the open frame fully in the slot (no reserved gutter).
-  const minX = window.innerWidth - layoutRight;
+  const minX = layoutViewportWidth() - layoutRight;
   return Math.min(0, minX);
 }
 
 /** Narrow: a thin right-edge strip still opens the nearest off-screen stroke. */
 function gutterRailAt(clientX, clientY) {
-  const edgeLeft = window.innerWidth - touchEdgePx();
+  const edgeLeft = layoutViewportWidth() - touchEdgePx();
   if (clientX < edgeLeft - 4) return null;
   const rails = [...document.querySelectorAll(".parallel-rail")].filter((rail) => {
     const r = rail.getBoundingClientRect();
@@ -894,28 +923,38 @@ async function hideOpenCards(container, { instant = false } = {}) {
 function revealCards(cards) {
   cards.classList.remove("is-leaving");
   cards.setAttribute("aria-hidden", "false");
-  void cards.offsetWidth;
+  // Seat-stop cache is stale until the next settle / lsb:pan measure.
+  cards._seatStop = null;
+  cards.querySelectorAll(":scope > .parallel-card").forEach((c) => {
+    c._seatStop = null;
+  });
   cards.classList.add("is-open");
   scheduleMemos();
+  // Warm per-card seat stops so swipe can snap to card 2, 3, … not only card 1.
+  requestAnimationFrame(() => {
+    document.body.dispatchEvent(new CustomEvent("lsb:pan", { detail: { x: 0 } }));
+  });
 }
 
 let memoRaf = 0;
 
 function scheduleMemos() {
+  if (document.body.classList.contains("is-swiping")) return;
   if (memoRaf) return;
   memoRaf = requestAnimationFrame(() => {
     memoRaf = 0;
+    if (document.body.classList.contains("is-swiping")) return;
     syncMemos();
   });
 }
 
 /** Same frame as the mask edge. A deferred frame reads the previous line. */
-function flushMemos() {
+function flushMemos(hosts) {
   if (memoRaf) {
     cancelAnimationFrame(memoRaf);
     memoRaf = 0;
   }
-  placeChapterMemos();
+  placeChapterMemos(hosts ? { hosts } : undefined);
 }
 
 function parkMemo(memo) {
@@ -1035,9 +1074,11 @@ function showMemo(memo, home, left, top) {
   memo._left = left;
   if (!memo.hidden && memo.classList.contains("is-shown")) return;
   memo.hidden = false;
-  memo.classList.remove("is-shown");
-  void memo.offsetWidth;
-  memo.classList.add("is-in", "is-shown");
+  memo.classList.remove("is-shown", "is-in");
+  requestAnimationFrame(() => {
+    if (memo._hiding || memo.hidden) return;
+    memo.classList.add("is-in", "is-shown");
+  });
 }
 
 function placeFrameMemo(memo, home, first, last, head, shield) {
@@ -1233,9 +1274,12 @@ function revealMemo(memo) {
   }
   memo._hiding = false;
   memo.hidden = false;
-  memo.classList.remove("is-shown");
-  void memo.offsetWidth;
-  memo.classList.add("is-in", "is-shown");
+  memo.classList.remove("is-shown", "is-in");
+  // Next frame — avoid void offsetWidth forced reflow.
+  requestAnimationFrame(() => {
+    if (memo._hiding || memo.hidden) return;
+    memo.classList.add("is-in", "is-shown");
+  });
 }
 
 function chapterEnds(pair, col) {
@@ -1270,24 +1314,26 @@ const FLIGHT_MS = 1000;
 
 function measureVerseLines(verse) {
   const text = verse.querySelector(":scope > .verse-text") || verse;
-  const range = document.createRange();
-  range.selectNodeContents(text);
-  const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 1);
-  let lineH = 0;
-  for (let i = 1; i < rects.length; i++) {
-    const d = rects[i].top - rects[0].top;
-    if (d > 1) {
-      lineH = d;
-      break;
-    }
-  }
+  // Range.getClientRects() is expensive; cache line height per verse.
+  let lineH = verse._lineH || 0;
   if (!(lineH > 0)) {
-    const n = parseFloat(getComputedStyle(text).lineHeight);
-    lineH = Number.isFinite(n) ? n : 32;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 1);
+    for (let i = 1; i < rects.length; i++) {
+      const d = rects[i].top - rects[0].top;
+      if (d > 1) {
+        lineH = d;
+        break;
+      }
+    }
+    if (!(lineH > 0)) {
+      const n = parseFloat(getComputedStyle(text).lineHeight);
+      lineH = Number.isFinite(n) ? n : 32;
+    }
+    verse._lineH = lineH;
   }
-  const textEnd = rects.length
-    ? rects[rects.length - 1].bottom
-    : verse.getBoundingClientRect().bottom;
+  const textEnd = text.getBoundingClientRect().bottom;
   return { lineH, textEnd };
 }
 
@@ -1533,13 +1579,25 @@ function syncChromeCover(track, visual, sy, pin) {
   if (shield.style.height !== h) shield.style.height = h;
 }
 
-function placeChapterMemos() {
-  document.querySelectorAll(".chapter-memo-track").forEach((track) => {
-    if (!track._pair?.isConnected) track.remove();
-  });
+/**
+ * @param {{ hosts?: Element[], horizOnly?: boolean }} [opts]
+ * hosts: only these cards/pairs (dilatation maskpin — not every chapter).
+ * horizOnly: reuse cached Y/lineH; only re-read left/visibility (swipe settle).
+ */
+function placeChapterMemos(opts = {}) {
+  // Live swipe owns the frame — layout reads here cause Forced reflow.
+  if (document.body.classList.contains("is-swiping")) return;
+  const hostSet = opts.hosts?.length ? new Set(opts.hosts) : null;
+  const horizOnly = !!opts.horizOnly;
+  if (!hostSet) {
+    document.querySelectorAll(".chapter-memo-track").forEach((track) => {
+      if (!track._pair?.isConnected) track.remove();
+    });
+  }
   const prevEnd = new Map();
   const jobs = [];
   document.querySelectorAll(".chapter-pair").forEach((pair) => {
+    if (hostSet && !hostSet.has(pair)) return;
     for (const slot of ensureColumnMemos(pair)) {
       jobs.push({
         host: pair,
@@ -1551,16 +1609,27 @@ function placeChapterMemos() {
     }
   });
   document.querySelectorAll(".reading-card, .parallel-card").forEach((host) => {
+    if (hostSet && !hostSet.has(host)) return;
     const memo = ensureMemoTrack(host);
     const track = host._memoTrack;
     if (!memo || !track) return;
     jobs.push({ host, memo, track, col: null, key: memoColumnKey(host) });
   });
+  // Two-phase: measure everything, then write styles. Interleaving
+  // visibility/offsetWidth with getBoundingClientRect forced reflow spam.
+  const hides = [];
+  const updates = [];
+  const narrow = document.body.classList.contains("is-narrow");
+  const sy = window.scrollY;
+  const sx = window.scrollX;
+  const vw = window.innerWidth;
+  const pin = Math.round(chromeTop() + 6);
+
   for (const job of jobs) {
     const { host, memo, track } = job;
     const key = job.key;
     if (!cardMemoOpen(host)) {
-      track.style.visibility = "hidden";
+      hides.push(track);
       continue;
     }
     const ends = host.classList.contains("chapter-pair")
@@ -1571,63 +1640,136 @@ function placeChapterMemos() {
     const num1 = first.querySelector(":scope > .verse-num") || first;
     const numN = last.querySelector(":scope > .verse-num") || last;
     const a = num1.getBoundingClientRect();
-    const b = numN.getBoundingClientRect();
-    if (a.width <= 0 || b.width <= 0) continue;
-    if (a.right < 8 || a.left > window.innerWidth - 8) {
-      track.style.visibility = "hidden";
+    if (a.width <= 0) continue;
+    if (a.right < 8 || a.left > vw - 8) {
+      hides.push(track);
       if (track._geom?.textEnd != null) prevEnd.set(key, track._geom.textEnd);
       continue;
     }
-    track.style.visibility = "";
-    // Measurable, still invisible: the fade starts only once it enters.
-    memo.hidden = false;
-    const w = memo.offsetWidth || 0;
-    const h = memo.offsetHeight || 28;
+    const gutter =
+      narrow &&
+      (host.classList.contains("parallel-card") ||
+        host.classList.contains("reading-card"))
+        ? host.getBoundingClientRect()
+        : narrow
+          ? first.getBoundingClientRect()
+          : null;
+
+    // Horizontal swipe: Y geometry is unchanged — skip verse line probes.
+    if (horizOnly && track._geom) {
+      const g = track._geom;
+      updates.push({
+        host,
+        memo,
+        track,
+        key,
+        a,
+        gutter,
+        anchor: { top: g.y1 - sy, clipping: !!track._clipping },
+        y1: g.y1,
+        yN: g.yN,
+        bottom: g.bottom,
+        lineH: g.lineH,
+        textEnd: g.textEnd,
+        title: track._head || null,
+        titleTop: track._headDoc || 0,
+        shield: track._shield || null,
+        cardDoc: track._cardDoc ?? Math.round(host.getBoundingClientRect().top + sy),
+        pin,
+      });
+      continue;
+    }
+
+    const b = numN.getBoundingClientRect();
+    if (b.width <= 0) continue;
     const anchor = frameAnchor(host, first);
-    const y1 = Math.round(anchor.top + window.scrollY);
-    const yN = Math.round(b.top + window.scrollY);
-    const bottom = Math.round(last.getBoundingClientRect().bottom + window.scrollY);
+    const y1 = Math.round(anchor.top + sy);
+    const yN = Math.round(b.top + sy);
+    const bottom = Math.round(last.getBoundingClientRect().bottom + sy);
     const headLines = measureVerseLines(first);
     const tailLines = first === last ? headLines : measureVerseLines(last);
     const lineH = headLines.lineH || tailLines.lineH || 32;
-    const textEnd = Math.round(tailLines.textEnd + window.scrollY);
-    // Track origin is the bubble's left. Desktop: right edge on the verse numbers.
-    // Narrow: 4px from this column's left edge, so each cadre carries its bubble.
-    const narrow = document.body.classList.contains("is-narrow");
-    const inset = narrow ? 0 : 16;
-    let left = Math.round(a.left + window.scrollX + inset - w);
-    if (narrow) {
-      left = Math.round(first.getBoundingClientRect().left + window.scrollX + 4);
-    }
-    const pin = Math.round(chromeTop() + 6);
-    track._clipping = anchor.clipping;
-    track._prevTextEnd = prevEnd.has(key) ? prevEnd.get(key) : null;
-    prevEnd.set(key, textEnd);
+    const textEnd = Math.round(tailLines.textEnd + sy);
     const title = host.querySelector(":scope > .parallel-card-head, :scope > .reading-ref");
-    if (title) {
-      track._head = title;
-      track._headDoc = Math.round(title.getBoundingClientRect().top + window.scrollY);
-    }
+    const titleTop = title
+      ? Math.round(title.getBoundingClientRect().top + sy)
+      : 0;
     const shield = host.querySelector(":scope > .parallel-memo-shield");
-    if (shield) track._shield = shield;
-    track._cardDoc = Math.round(host.getBoundingClientRect().top + window.scrollY);
-    track._geom = { y1, yN, bottom, pin, lineH, textEnd };
-    setTrackBox(track, "top", `${y1}px`);
+    const cardDoc = Math.round(host.getBoundingClientRect().top + sy);
+    updates.push({
+      host,
+      memo,
+      track,
+      key,
+      a,
+      gutter,
+      anchor,
+      y1,
+      yN,
+      bottom,
+      lineH,
+      textEnd,
+      title,
+      titleTop,
+      shield,
+      cardDoc,
+      pin,
+    });
+  }
+
+  for (const track of hides) track.style.visibility = "hidden";
+
+  for (const u of updates) {
+    const { host, memo, track, key, a, gutter } = u;
+    track.style.visibility = "";
+    if (memo.hidden) memo.hidden = false;
+    // Prefer cached bubble size — offsetWidth after unhide forces reflow.
+    let w = memo._boxW || 0;
+    let h = memo._boxH || 0;
+    if (!(w > 0 && h > 0)) {
+      w = memo.offsetWidth || 0;
+      h = memo.offsetHeight || 28;
+      if (w > 0) memo._boxW = w;
+      if (h > 0) memo._boxH = h;
+    }
+    const inset = narrow ? 0 : 16;
+    let left = Math.round(a.left + sx + inset - w);
+    if (narrow) {
+      left = Math.max(4, Math.round((gutter || a).left + sx + 4));
+    }
+    track._clipping = u.anchor.clipping;
+    track._prevTextEnd = prevEnd.has(key) ? prevEnd.get(key) : null;
+    prevEnd.set(key, u.textEnd);
+    if (u.title) {
+      track._head = u.title;
+      track._headDoc = u.titleTop;
+    }
+    if (u.shield) track._shield = u.shield;
+    track._cardDoc = u.cardDoc;
+    track._geom = {
+      y1: u.y1,
+      yN: u.yN,
+      bottom: u.bottom,
+      pin: u.pin,
+      lineH: u.lineH,
+      textEnd: u.textEnd,
+    };
+    setTrackBox(track, "top", `${u.y1}px`);
     setTrackBox(track, "left", `${left}px`);
     setTrackBox(track, "width", `${Math.max(w, 1)}px`);
-    // One bubble past the frame, so the stick holds until the fade hits zero.
-    setTrackBox(track, "height", `${Math.max(h, bottom - y1 + h)}px`);
+    setTrackBox(track, "height", `${Math.max(h, u.bottom - u.y1 + h)}px`);
     if (memo._mode === "flight" || memo._mode === "pinned") {
-      memo._pin = pin;
-      if (memo._mode === "flight") memo._flightPin = pin;
-      const pinInset = document.body.classList.contains("is-narrow") ? 0 : 16;
-      const memoLeft = document.body.classList.contains("is-narrow")
-        ? Math.round(first.getBoundingClientRect().left + 4)
-        : Math.round(a.left + pinInset - w);
+      memo._pin = u.pin;
+      if (memo._mode === "flight") memo._flightPin = u.pin;
+      const pinInset = narrow ? 0 : 16;
+      let memoLeft = Math.round(a.left + pinInset - w);
+      if (narrow) {
+        memoLeft = Math.max(4, Math.round((gutter || a).left + 4));
+      }
       memo.style.left = `${memoLeft}px`;
-    } else if (memo._pin !== pin) {
-      memo._pin = pin;
-      memo.style.top = `${pin}px`;
+    } else if (memo._pin !== u.pin) {
+      memo._pin = u.pin;
+      memo.style.top = `${u.pin}px`;
     }
   }
   seatChapterMemos();
@@ -1800,11 +1942,22 @@ class ParallelHost {
     const last = shown[shown.length - 1];
     const top = first.getBoundingClientRect().top - rr.top;
     const height = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
-    const park = narrowRailPark(this.root);
-    const left = park
-      ? window.innerWidth - rr.left + 2 + (h.lane || 0) * RAIL_LANE
-      : this.anchorRight() - rr.left + RAIL_INSET + (h.lane || 0) * RAIL_LANE;
-    return { top, height, left, lane: h.lane || 0 };
+    const narrow = document.body.classList.contains("is-narrow");
+    const lane = h.lane || 0;
+    // Content-relative left so strokes ride --swipe-x (peek works). A
+    // viewport formula baked mid-pan or mid-dilatation glued rails to the
+    // screen edge and jumped open citation cards.
+    const inset = narrow ? touchEdgePx() : RAIL_INSET;
+    let left = this.anchorRight() - rr.left + inset + lane * RAIL_LANE;
+    if (narrow) {
+      const open = this.root.querySelector(":scope > .parallel-cards.is-open");
+      if (open) {
+        // Seam is stable under a shared transform (open and root move together).
+        const seam = open.getBoundingClientRect().left - rr.left - 6;
+        left = Math.min(left, seam + lane * RAIL_LANE);
+      }
+    }
+    return { top, height, left, lane };
   }
 
   ensureCards() {
@@ -1872,6 +2025,7 @@ class ParallelHost {
     if (!this.root._railRO) {
       const host = this;
       this.root._railRO = new ResizeObserver(() => {
+        if (document.body.classList.contains("is-swiping")) return;
         host.sync();
         host.parent?.syncPushUp();
       });
@@ -2010,7 +2164,13 @@ class ParallelHost {
     return rail;
   }
 
-  syncRails() {
+  /**
+   * @param {{ geomOnly?: boolean }} [opts]
+   * geomOnly: re-pin existing stroke top/left/height only. Used on `lsb:pan`
+   * so --rail-span / alignCards do not fight the swipe (cards would stick while
+   * strokes slide onto the verse text).
+   */
+  syncRails({ geomOnly = false } = {}) {
     this._anchorRight = null;
     this._verseMapCache = null;
     const occupied = this.occupied();
@@ -2049,7 +2209,7 @@ class ParallelHost {
       const box = others.length ? this.railGeom(h) : null;
       const rail = byKey.get(key);
       if (!box) {
-        if (rail && !rail.classList.contains("is-open")) rail.remove();
+        if (!geomOnly && rail && !rail.classList.contains("is-open")) rail.remove();
         continue;
       }
       if (rail) {
@@ -2058,7 +2218,7 @@ class ParallelHost {
         rail.style.left = `${box.left}px`;
         rail._lane = h.lane || 0;
         used.add(rail);
-      } else {
+      } else if (!geomOnly) {
         const made = this.placeRail(h, occupied);
         if (made) {
           this.root.appendChild(made);
@@ -2077,7 +2237,7 @@ class ParallelHost {
           lane: rail._lane || 0,
         });
         if (!box) {
-          if (!this.hideGate) this.hideOwn({ instant: true });
+          if (!geomOnly && !this.hideGate) this.hideOwn({ instant: true });
           continue;
         }
         rail.style.top = `${box.top}px`;
@@ -2085,8 +2245,9 @@ class ParallelHost {
         rail.style.left = `${box.left}px`;
         continue;
       }
-      rail.remove();
+      if (!geomOnly) rail.remove();
     }
+    if (geomOnly) return;
     applyRailSpan(this.root);
     const cards = this.root.querySelector(":scope > .parallel-cards.is-open");
     if (!cards) return;
@@ -2259,35 +2420,90 @@ function bindGlobal() {
   document.addEventListener("lsb:narrow", refreshMemoLabels);
 
   window.addEventListener("scroll", () => {
+    // Live horizontal swipe owns the frame — memo layout reads cause
+    // Forced reflow / long rAF violations on Android.
+    if (document.body.classList.contains("is-swiping")) return;
     seatChapterMemos();
     scheduleMemos();
   }, { passive: true });
   window.addEventListener("resize", () => {
+    invalidateChromeTop();
     placeChapterMemos();
     scheduleMemos();
   });
-  document.body.addEventListener("lsb:pan", () => {
-    placeChapterMemos();
-    scheduleMemos();
+  let panMemoRaf = 0;
+  document.body.addEventListener("lsb:pan", (e) => {
+    // Memos only. Do not syncRails here — content-relative rail left already
+    // rides the swipe transform; a resync fought peek and froze open cards.
+    if (document.body.classList.contains("is-swiping")) return;
+    const horizOnly = !!(e.detail && e.detail.horiz);
+    const sync = !!(e.detail && e.detail.sync);
+    const run = () => {
+      if (document.body.classList.contains("is-swiping")) return;
+      placeChapterMemos(horizOnly ? { horizOnly: true } : undefined);
+    };
+    // settleChrome passes sync so memos measure in the same frame as seat
+    // cache — before chrome writes (avoids Forced reflow + nested rAF).
+    if (sync) {
+      run();
+      return;
+    }
+    if (panMemoRaf) return;
+    panMemoRaf = requestAnimationFrame(() => {
+      panMemoRaf = 0;
+      run();
+    });
   });
-  document.addEventListener("lsb:layout", placeChapterMemos);
+  document.addEventListener("lsb:layout", () => {
+    if (document.body.classList.contains("is-swiping")) return;
+    placeChapterMemos();
+  });
   document.fonts?.ready?.then(() => placeChapterMemos());
   placeChapterMemos();
   scheduleMemos();
 
+  let maskPinRaf = 0;
+  let maskPinTarget = null;
   document.addEventListener("lsb:maskpin", (e) => {
     const start = e.target.closest?.(
       ".parallel-card, .reading-card, .reading-row, .chapter-pair"
     );
-    const host =
-      start?._cite ||
-      start?.closest(".reading-row")?._cite ||
-      start?.closest(".chapter-pair")?._cite;
-    if (host) {
-      host.sync();
-      host.parent?.syncPushUp();
-    }
-    flushMemos();
+    if (start) maskPinTarget = start;
+    // One coalesced frame — expand/collapse used to flush ALL chapter memos
+    // every tick (~50–60ms × N on Android).
+    if (maskPinRaf) return;
+    maskPinRaf = requestAnimationFrame(() => {
+      maskPinRaf = 0;
+      if (document.body.classList.contains("is-swiping")) {
+        maskPinTarget = null;
+        return;
+      }
+      const el = maskPinTarget;
+      maskPinTarget = null;
+      if (!el?.isConnected) return;
+      const host =
+        el._cite ||
+        el.closest(".reading-row")?._cite ||
+        el.closest(".chapter-pair")?._cite;
+      if (host) {
+        host.syncRails({ geomOnly: true });
+        host.root
+          .querySelectorAll(":scope > .parallel-cards > .parallel-card")
+          .forEach((card) => card._cite?.syncRails?.({ geomOnly: true }));
+      }
+      // Only the dilatating surface — not every .chapter-pair on the page.
+      let hosts;
+      if (el.matches?.(".parallel-card, .reading-card, .chapter-pair")) {
+        hosts = [el];
+      } else {
+        hosts = [
+          ...el.querySelectorAll?.(
+            ".parallel-card, .reading-card, .chapter-pair"
+          ),
+        ];
+      }
+      if (hosts?.length) flushMemos(hosts);
+    });
   });
 }
 
@@ -2325,7 +2541,8 @@ export async function mountParallels({ bookId, container, editions }) {
   container._parallelSeq = seq;
   ctx.bookId = bookId;
   const primary =
-    (editions || []).find((ed) => ed.primary) || (editions || []).at(-1);
+    (editions || []).find((ed) => ed.primary) ||
+    (editions || [])[(editions || []).length - 1];
   ctx.primaryCol = primary?.col || "";
   ctx.edition = primary?.book?.version?.id || primary?.col || "";
   container._parallelCtx = {
