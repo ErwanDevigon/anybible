@@ -1455,10 +1455,26 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   margin-inline: auto;
 }
 
+/* One book in the section (Actes, Apocalypse): same card width as a grid
+ * cell, centered. Class from JS — avoid :has (missing on Android Chrome 87). */
+.canon-grid.is-solo {
+  display: flex;
+  justify-content: center;
+}
+
+.canon-grid.is-solo > .canon-card {
+  flex: 0 1 calc((100% - var(--space-2)) / 2);
+  width: auto;
+}
+
 @media (min-width: 960px) {
   .canon-grid {
     grid-template-columns: repeat(3, 1fr);
     width: min(100%, 54rem);
+  }
+
+  .canon-grid.is-solo > .canon-card {
+    flex: 0 1 calc((100% - 2 * var(--space-2)) / 3);
   }
 }
 
@@ -1481,15 +1497,34 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   line-height: 1.3;
   color: var(--text-soft);
   text-wrap: balance;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color var(--dur-fast) var(--ease),
     background var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
+}
+
+/* a:visited (0,1,1) beats .canon-card (0,1,0) and paints accent/UA purple
+ * on recently opened books — looks preselected (e.g. Tite). */
+.canon-card:link,
+.canon-card:visited {
+  color: var(--text-soft);
+  background: var(--bg-elevated);
+  border-color: var(--border);
 }
 
 .canon-card:hover {
   border-color: var(--border-strong);
   background: var(--bg-soft);
   color: var(--text);
+}
+
+.canon-card:focus {
+  outline: none;
+}
+
+.canon-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Compact gospel names (messe footer) */

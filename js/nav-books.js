@@ -99,6 +99,7 @@ export async function mountCanonCatalog(container, opts = {}) {
     }
     const grid = document.createElement("div");
     grid.className = "canon-grid";
+    if (group.books.length === 1) grid.classList.add("is-solo");
     for (const book of group.books) {
       const a = document.createElement("a");
       a.className = "canon-card";
