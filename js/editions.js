@@ -510,6 +510,8 @@ function mountComparedEditionBar(pool, order, opts) {
   syncParallelsTrigger();
   ensureCompareSeatWatch();
   seatCompareControl();
+  bindHeaderHeight();
+  requestAnimationFrame(syncHeaderHeight);
   return bar;
 }
 
@@ -614,6 +616,8 @@ export function mountActiveEditionBar(available = EDITION_STACK, opts = {}) {
   if (header) header.after(bar);
   else document.body.prepend(bar);
   syncParallelsTrigger();
+  bindHeaderHeight();
+  requestAnimationFrame(syncHeaderHeight);
   return bar;
 }
 
@@ -1006,7 +1010,7 @@ function apostleBase() {
 
 let headerHBound = false;
 
-function syncHeaderHeight() {
+export function syncHeaderHeight() {
   const header = document.querySelector(".site-header");
   if (!header) return;
   const h = Math.ceil(header.getBoundingClientRect().height);

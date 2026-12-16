@@ -5,6 +5,7 @@ import {
   mountActiveEditionBar,
   getActiveEdition,
   orderedEditions,
+  syncHeaderHeight,
   EDITION_STACK,
 } from "./editions.js";
 import { listVersionIds } from "./data-loader.js";
@@ -120,6 +121,9 @@ async function init() {
     // Remember bar home before seating into the header.
     if (!dateNav._barHome) dateNav._barHome = dateNav.parentElement;
     seatDateInHeader(dateNav);
+    // After moving the date into the header, re-pin --header-h so the
+    // sticky edition bar sits flush (narrow header is 1.35rem, not 2.2rem).
+    requestAnimationFrame(syncHeaderHeight);
   };
   remountChrome();
 

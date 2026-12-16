@@ -1899,6 +1899,9 @@ body.is-swiping .chapter-memo-track {
   :root {
     --touch-gutter: 0px;
     --touch-edge: 1.25rem;
+    /* Match forced .site-header 1.35rem below. Default tokens --header-h
+     * (2.2rem) left messe .active-edition-bar sticky top ~12px too low. */
+    --header-h: 1.35rem;
   }
 
   /* Prefer native vertical scroll until JS claims a clear horizontal pan. */
@@ -2060,17 +2063,18 @@ body.is-swiping .chapter-memo-track {
     padding-right: 0.3rem;
   }
 
-  /* Narrow verse gutter: slim num col, bubble right edge flush with digits. */
+  /* Narrow verse gutter: right-align nums in a 2-digit column so 10+
+   * grow left into the bubble pad instead of overlapping the text. */
   .verse,
   .reading-card .verse,
   .chapter-mask .verse,
   .chapter-pair .verse {
-    grid-template-columns: 0.55rem minmax(0, 1fr);
-    column-gap: 0.06rem;
+    grid-template-columns: 1.1rem minmax(0, 1fr);
+    column-gap: 0.12rem;
   }
 
   .verse-num {
-    text-align: center;
+    text-align: right;
     padding-top: 0.12em;
     font-size: 0.62rem;
   }
