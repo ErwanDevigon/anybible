@@ -12,6 +12,9 @@ function ensureVeil() {
   el.id = VEIL_ID;
   el.className = "page-veil";
   el.setAttribute("aria-hidden", "true");
+  const spin = document.createElement("div");
+  spin.className = "page-veil-spin";
+  el.appendChild(spin);
   document.body.appendChild(el);
   return el;
 }

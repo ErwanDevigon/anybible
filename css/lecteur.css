@@ -950,8 +950,13 @@ body.lecteur-page[data-book] > .site-header {
   top: 0;
   z-index: 2;
   align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 1.7rem;
   margin: 0 0 0.2rem;
-  padding: 0.08rem 0.28rem;
+  padding: 0.12rem 0.32rem;
   border: 1px solid var(--bubble);
   border-radius: 999px;
   background: #000;
@@ -959,7 +964,8 @@ body.lecteur-page[data-book] > .site-header {
   font-family: var(--font-ui);
   font-size: 0.68rem;
   letter-spacing: 0.03em;
-  line-height: 1.3;
+  line-height: 1;
+  text-align: center;
   pointer-events: none;
 }
 

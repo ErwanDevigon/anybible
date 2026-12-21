@@ -394,17 +394,41 @@ body > .chapter-rail {
 }
 
 
-/* Peaceful fade-to-black veil (chapter navigation) */
+/* Fade only the reading frames. Header, bars, and chapter rail stay above. */
 .page-veil {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 36;
   pointer-events: none;
   background: #000;
   opacity: 0;
   visibility: hidden;
   transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
     visibility 520ms step-end;
+}
+
+.page-veil-spin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1.7rem;
+  height: 1.7rem;
+  margin: -0.85rem 0 0 -0.85rem;
+  border: 2px solid rgb(243 239 230 / 0.18);
+  border-top-color: rgb(243 239 230 / 0.82);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.page-veil.is-visible .page-veil-spin {
+  opacity: 1;
+  animation: page-veil-spin 0.7s linear infinite;
+}
+
+@keyframes page-veil-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .page-veil.is-on {
@@ -427,5 +451,9 @@ body > .chapter-rail {
 @media (prefers-reduced-motion: reduce) {
   .page-veil {
     transition: none !important;
+  }
+
+  .page-veil.is-visible .page-veil-spin {
+    animation: none;
   }
 }

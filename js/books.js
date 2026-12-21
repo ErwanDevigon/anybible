@@ -1812,8 +1812,8 @@ export const VERSIONS = {
   },
   "calque-en": {
     "id": "calque-en",
-    "label": "Calque EN",
-    "name": "Masoretic calque",
+    "label": "Masoretic calque (beta)",
+    "name": "Masoretic calque (beta)",
     "blurb": "Word-for-word calque of the Leningrad text · English",
     "year": 2026,
     "lang": "en",

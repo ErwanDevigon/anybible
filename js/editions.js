@@ -55,14 +55,17 @@ const ANCIENT_GREEK = new Set([
   "tr",
 ]);
 
-/** Version menu: UI language, plus Latin, ancient Greek, and Hebrew. */
-export function editionShownInMenu(id) {
+/** Version menu: preferred language, plus Latin, ancient Greek, and Hebrew.
+ *  preferLang is the language of the version just chosen, so reopening the
+ *  menu lists that language first even when settings use another UI language. */
+export function editionShownInMenu(id, preferLang) {
   const v = EDITIONS[id];
   if (!v) return false;
   if (id === "qumran" || ANCIENT_GREEK.has(id)) return true;
-  if (id === "moderngreek") return getUiLang() === "el";
+  const lang = preferLang || getUiLang();
+  if (id === "moderngreek") return lang === "el" || getUiLang() === "el";
   if (v.lang === "la" || v.lang === "he") return true;
-  return v.lang === getUiLang();
+  return v.lang === lang;
 }
 const COOKIE_AGE = 60 * 60 * 24 * 365;
 
@@ -278,7 +281,7 @@ export function editionMenuLabel(id) {
   const v = EDITIONS[id];
   const year = editionYearShort(id);
   const name = editionMenuName(id, true);
-  const tag = id === "qumran" || id === "calque" ? "" : (LANG_TAG[v?.lang] || v?.lang || "");
+  const tag = id === "qumran" || id === "calque" || id === "calque-en" ? "" : (LANG_TAG[v?.lang] || v?.lang || "");
   const core = year ? `${name} · ${year}` : name;
   return tag ? `${core} (${tag})` : core;
 }
@@ -288,7 +291,7 @@ function paintEditionControl(btn, id, { year = true, tag = false, native = false
   const v = EDITIONS[id];
   const y = year ? editionYearShort(id) : "";
   const name = editionMenuName(id, native);
-  const langTag = id === "qumran" || id === "calque" ? "" : (LANG_TAG[v?.lang] || v?.lang || "");
+  const langTag = id === "qumran" || id === "calque" || id === "calque-en" ? "" : (LANG_TAG[v?.lang] || v?.lang || "");
   btn.replaceChildren();
   btn.dir = "ltr";
   const nameEl = document.createElement("span");
@@ -408,15 +411,23 @@ export function removeReaderColumn(index, available = EDITION_STACK) {
   return order;
 }
 
-/** Menu order. Calque sits under the 1008 Hebrew and above Qumrân. */
+/** Menu order. Masoretic calques (beta) sit at the bottom of the list. */
 function menuYear(id) {
-  if (id === "calque") return 1;
   const year = EDITIONS[id]?.year;
   return typeof year === "number" ? year : 0;
 }
 
+function isCalqueEdition(id) {
+  return id === "calque" || id === "calque-en";
+}
+
 export function editionsByYearDesc(ids) {
-  return [...ids].sort((a, b) => (menuYear(b) - menuYear(a)) || a.localeCompare(b));
+  return [...ids].sort((a, b) => {
+    const ca = isCalqueEdition(a);
+    const cb = isCalqueEdition(b);
+    if (ca !== cb) return ca ? 1 : -1;
+    return (menuYear(b) - menuYear(a)) || a.localeCompare(b);
+  });
 }
 
 export function mountHeaderTranslation() {
@@ -934,6 +945,7 @@ function placeEditionMenu(menu, anchor) {
 
 function fillGroupedEditions(menu, pool, currentId, onPick) {
   menu.replaceChildren();
+  const prefer = editionMenuLang(currentId) || getUiLang();
   const groups = new Map();
   for (const id of editionsByYearDesc(pool)) {
     const lang = editionMenuLang(id);
@@ -941,6 +953,8 @@ function fillGroupedEditions(menu, pool, currentId, onPick) {
     groups.get(lang).push(id);
   }
   const langs = [...groups.keys()].sort((a, b) => {
+    if (a === prefer) return -1;
+    if (b === prefer) return 1;
     if (a === getUiLang()) return -1;
     if (b === getUiLang()) return 1;
     return uiLangName(a).localeCompare(uiLangName(b), getUiLang());
@@ -960,8 +974,9 @@ function openEditionMenu(anchor, currentId, stack, onPick, opts = {}) {
   closeEditionMenu();
   closeUiLangMenu();
   const pool = (opts.ids || stack).filter((id) => id && EDITIONS[id]);
+  const prefer = editionMenuLang(currentId) || getUiLang();
   const shown = editionsByYearDesc(
-    pool.filter((id) => id !== currentId && editionShownInMenu(id))
+    pool.filter((id) => id !== currentId && editionShownInMenu(id, prefer))
   );
   if (!pool.length) return;
 

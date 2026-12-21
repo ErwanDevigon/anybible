@@ -41,17 +41,54 @@ export function mountChapterRail({
   /** @type {HTMLAnchorElement[]} */
   const links = [];
 
+  // Declared before revealChapter: a hash jump can call it during mount.
+  let lock = false;
+  let lastPage = window.scrollY;
+  let lastRail = 0;
+
+  function markOverflow() {
+    nav.style.paddingTop = "";
+    nav._anchored = nav.scrollHeight > nav.clientHeight + 1;
+  }
+
+  function railLimit() {
+    return Math.max(0, nav.scrollHeight - nav.clientHeight);
+  }
+
+  function revealChapter(n) {
+    const a = links.find((link) => link.dataset.chapter === String(n));
+    if (!a) return;
+    markOverflow();
+    if (!nav._anchored) return;
+    lock = true;
+    const top = a.offsetTop;
+    const h = a.offsetHeight || 1;
+    const view = nav.clientHeight;
+    nav.scrollTop = Math.max(
+      0,
+      Math.min(railLimit(), top - (view - h) / 2)
+    );
+    lastRail = nav.scrollTop;
+    lastPage = window.scrollY;
+    lock = false;
+  }
+
+  let pendingReveal = 0;
+
   function goTo(n) {
+    pendingReveal = 0;
     const ready = document.getElementById(`c${n}`);
     const land = () => {
       const el = ready && ready.isConnected ? ready : getTarget(n);
       if (el) jumpToElement(el, { offset: offset() });
     };
+    const after = () => revealChapter(n);
     // Outside the mounted window there is nothing to glide across.
-    if (ready && ready.isConnected) glideToElement(ready, { offset: offset() });
-    else fadeTo(land);
+    if (ready && ready.isConnected) glideToElement(ready, { offset: offset() }).then(after);
+    else fadeTo(land).then(after);
     history.pushState({ chapter: n }, "", `#c${n}`);
     setCurrent(n);
+    revealChapter(n);
   }
 
   for (const n of nums) {
@@ -80,19 +117,6 @@ export function mountChapterRail({
 
   // One pixel of movement, both ways, even after the rail has hit its end.
   // Absolute scrollY would pin the rail at the bottom for the rest of Psalms.
-  let lock = false;
-  let lastPage = window.scrollY;
-  let lastRail = 0;
-
-  function markOverflow() {
-    nav.style.paddingTop = "";
-    nav._anchored = nav.scrollHeight > nav.clientHeight + 1;
-  }
-
-  function railLimit() {
-    return Math.max(0, nav.scrollHeight - nav.clientHeight);
-  }
-
   function remember() {
     lastPage = window.scrollY;
     lastRail = nav.scrollTop;
@@ -193,6 +217,10 @@ export function mountChapterRail({
     tops = null;
     targetEls.clear();
     markOverflow();
+    if (pendingReveal) {
+      revealChapter(pendingReveal);
+      if (nav._anchored) pendingReveal = 0;
+    }
     remember();
     if (!spyRaf) spyRaf = requestAnimationFrame(spy);
   }
@@ -205,20 +233,38 @@ export function mountChapterRail({
   const onPop = () => {
     const m = /^#c(\d+)/i.exec(location.hash || "");
     const n = m ? parseInt(m[1], 10) : nums[0];
+    pendingReveal = 0;
     const ready = document.getElementById(`c${n}`);
     const land = () => {
       const el = ready && ready.isConnected ? ready : getTarget(n);
       if (el) jumpToElement(el, { offset: offset() });
     };
-    if (ready && ready.isConnected) glideToElement(ready, { offset: offset() });
-    else fadeTo(land);
+    const after = () => revealChapter(n);
+    if (ready && ready.isConnected) glideToElement(ready, { offset: offset() }).then(after);
+    else fadeTo(land).then(after);
     setCurrent(n);
+    revealChapter(n);
   };
   window.addEventListener("popstate", onPop);
 
+  const onHash = () => {
+    const m = /^#c(\d+)/i.exec(location.hash || "");
+    if (!m) return;
+    const n = parseInt(m[1], 10);
+    pendingReveal = 0;
+    setCurrent(n);
+    revealChapter(n);
+  };
+  window.addEventListener("hashchange", onHash);
+
   markOverflow();
   spy();
-  if (nav._anchored) {
+  const hashN = /^#c(\d+)/i.exec(location.hash || "");
+  if (hashN) {
+    pendingReveal = parseInt(hashN[1], 10);
+    revealChapter(pendingReveal);
+    if (nav._anchored) pendingReveal = 0;
+  } else if (nav._anchored) {
     const max = railLimit();
     nav.scrollTop = Math.max(0, Math.min(max, window.scrollY));
   }
@@ -229,6 +275,7 @@ export function mountChapterRail({
       window.removeEventListener("scroll", onScroll);
       document.body.removeEventListener("lsb:pan", onPan);
       window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onHash);
       window.removeEventListener("resize", remeasure);
       nav.removeEventListener("scroll", pageFromRail);
       document.removeEventListener("lsb:ui-lang", relabel);
