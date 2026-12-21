@@ -110,7 +110,7 @@ body.messe-page {
   }
 
   .reading-card .verse {
-    padding-left: 1.35rem;
+    padding-left: 1.7rem;
   }
 
   .messe-page .site-main {
@@ -232,6 +232,7 @@ body.messe-page.is-compared .status-msg {
 }
 
 .reading-card {
+  position: relative;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-elevated);
@@ -315,6 +316,6 @@ a.reading-ref:hover {
   }
 
   body.messe-page .reading-card .verse {
-    padding-left: 1.35rem;
+    padding-left: 1.7rem;
   }
 }

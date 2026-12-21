@@ -19,7 +19,8 @@ import {
   releaseFloatingMemos,
   stageMinSwipe,
 } from "./parallels.js";
-import { isNarrow, syncNarrow } from "./gestures.js";
+import { isNarrow, readSwipeX, setSwipeX, syncNarrow } from "./gestures.js";
+import { mountBookmarks } from "./bookmarks.js";
 
 /** Widest French mass date (long / short). Slot width keeps the triangles still. */
 const DATE_SLOT = "mercredi 30 septembre 2026";
@@ -213,7 +214,7 @@ async function init() {
   }
 
   function clampSwipe() {
-    const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+    const x = readSwipeX();
     const compared = listEl.querySelector(".reading-row.is-compared");
     const narrow = document.body.classList.contains("is-narrow");
     const openRow =
@@ -233,19 +234,13 @@ async function init() {
     }
     if (narrow && openRow) minX = stageMinSwipe(openRow);
     if (!compared && minX === 0) {
-      if (x) {
-        document.body.style.setProperty("--swipe-x", "0px");
-        document.body.dataset.swipeBase = "0";
-      }
+      if (x) setSwipeX(0);
       return;
     }
     let next = x;
     if (x > maxX) next = maxX;
     if (x < minX) next = minX;
-    if (next !== x) {
-      document.body.style.setProperty("--swipe-x", `${next}px`);
-      document.body.dataset.swipeBase = String(next);
-    }
+    if (next !== x) setSwipeX(next);
   }
 
   function dropComparedColumn(index) {
@@ -762,6 +757,7 @@ async function init() {
 
   renderNav(currentDate);
   paint(currentDate);
+  mountBookmarks();
   archiveHorizon().then((last) => {
     const today = todayParis();
     horizon = last && last > today ? last : today;

@@ -4,7 +4,7 @@ import { fetchJson, loadVersionIndex, tryLoadBook, malachiUsesChapter4 } from ".
 import { MaskDilatation } from "./expand.js";
 import { BOOK_BY_ID, bookHref } from "./books.js";
 import { displayBookTitle, parallelKindEnabled } from "./editions.js";
-import { layoutViewportWidth } from "./gestures.js";
+import { layoutViewportWidth, readSwipeX } from "./gestures.js";
 import { bookAbbr, bookTitle, t, versePhrase } from "./i18n.js";
 
 const RAIL_INSET = 8;
@@ -861,11 +861,16 @@ function touchEdgePx() {
   return w > 4 ? w : 20;
 }
 
+/** Close citation cards so a bookmark note can take the same side slot. */
+export function closeOpenCitations(root = document) {
+  return hideOpenCards(root, { instant: true });
+}
+
 export function stageMinSwipe(root) {
   if (!root || !document.body.classList.contains("is-narrow")) return 0;
   const open = root.querySelector(":scope > .parallel-cards.is-open");
   if (!open) return 0;
-  const swipe = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+  const swipe = readSwipeX();
   const layoutRight = edgeRight(root) - swipe;
   // Park the open frame fully in the slot (no reserved gutter).
   const minX = layoutViewportWidth() - layoutRight;
@@ -904,7 +909,7 @@ async function hideOpenCards(container, { instant = false } = {}) {
     return;
   }
   const run = (async () => {
-    const boxes = [...container.querySelectorAll(".parallel-cards.is-open")];
+    const boxes = [...container.querySelectorAll(".parallel-cards.is-open:not(.bookmark-cards)")];
     const rails = [...container.querySelectorAll(".parallel-rail.is-open")];
     await foldBoxes(boxes, { instant, rails });
     container.querySelectorAll(".has-nested").forEach((el) => {
@@ -1103,8 +1108,7 @@ function placeFrameMemo(memo, home, first, last, head, shield) {
   let edge;
   if (narrow) {
     const w = memo.offsetWidth || 18;
-    const swipe =
-      parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+    const swipe = readSwipeX();
     edge = Math.round(Math.max(0, swipe) + 4 + w);
   } else {
     edge = numBox ? numBox.left + 16 : firstBox.left + 16;
@@ -1967,11 +1971,12 @@ class ParallelHost {
   }
 
   ensureCards() {
-    let el = this.root.querySelector(":scope > .parallel-cards");
+    // The bookmark note reuses .parallel-cards. Never fill or empty that node.
+    let el = this.root.querySelector(":scope > .parallel-cards:not(.bookmark-cards)");
     if (el) return el;
     if (this.depth === 0 && this.root.classList.contains("chapter-pair")) {
       const band = this.root.closest(".chapter-band");
-      el = band?.querySelector(":scope > .parallel-cards");
+      el = band?.querySelector(":scope > .parallel-cards:not(.bookmark-cards)");
       if (el) {
         this.root.appendChild(el);
         return el;
@@ -1996,7 +2001,9 @@ class ParallelHost {
 
   paint({ preserveOpen = false } = {}) {
     if (this.depth > MAX_DEPTH) return;
-    const openEl = this.root.querySelector(":scope > .parallel-cards.is-open");
+    const openEl = this.root.querySelector(
+      ":scope > .parallel-cards.is-open:not(.bookmark-cards)"
+    );
     const openId = preserveOpen ? openEl?.dataset.itemId || "" : "";
     if (openEl?.dataset.kind && !parallelKindEnabled(openEl.dataset.kind)) {
       openEl.querySelectorAll(".parallel-card").forEach((card) => {
@@ -2051,7 +2058,9 @@ class ParallelHost {
       return;
     }
     const run = (async () => {
-      const box = this.root.querySelector(":scope > .parallel-cards.is-open");
+      const box = this.root.querySelector(
+        ":scope > .parallel-cards.is-open:not(.bookmark-cards)"
+      );
       const rails = [
         ...this.root.querySelectorAll(":scope > .parallel-rail.is-open"),
       ];
@@ -2255,7 +2264,9 @@ class ParallelHost {
     }
     if (geomOnly) return;
     applyRailSpan(this.root);
-    const cards = this.root.querySelector(":scope > .parallel-cards.is-open");
+    const cards = this.root.querySelector(
+      ":scope > .parallel-cards.is-open:not(.bookmark-cards)"
+    );
     if (!cards) return;
     const rail =
       this.root.querySelector(":scope > .parallel-rail.is-open") ||
@@ -2381,7 +2392,11 @@ function bindGlobal() {
 
   document.addEventListener("click", (e) => {
     let rail = e.target.closest(".parallel-rail");
-    if (!rail && document.body.classList.contains("is-narrow")) {
+    if (
+      !rail &&
+      document.body.classList.contains("is-narrow") &&
+      !e.target.closest?.(".verse-bookmark")
+    ) {
       rail = gutterRailAt(e.clientX, e.clientY);
     }
     if (!rail) return;
@@ -2514,18 +2529,20 @@ function bindGlobal() {
           .querySelectorAll(":scope > .parallel-cards > .parallel-card")
           .forEach((card) => card._cite?.syncRails?.({ geomOnly: true }));
       }
-      // Only the dilatating surface — not every .chapter-pair on the page.
-      let hosts;
-      if (el.matches?.(".parallel-card, .reading-card, .chapter-pair")) {
-        hosts = [el];
-      } else {
-        hosts = [
-          ...el.querySelectorAll?.(
-            ".parallel-card, .reading-card, .chapter-pair"
-          ),
-        ];
-      }
-      if (hosts?.length) flushMemos(hosts);
+      // The dilatating frame, plus every frame at or below it. Frames under
+      // a growing card move; their bubbles must be remeasured with them.
+      const origin = el.getBoundingClientRect();
+      const hosts = [];
+      document
+        .querySelectorAll(".reading-card, .parallel-card, .chapter-pair")
+        .forEach((host) => {
+          const box = host.getBoundingClientRect();
+          if (box.height < 1) return;
+          if (host === el || el.contains(host) || box.top >= origin.top - 8) {
+            hosts.push(host);
+          }
+        });
+      if (hosts.length) flushMemos(hosts);
     });
   });
 }

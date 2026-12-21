@@ -9,7 +9,9 @@ import { renderAlignedBook, patchAlignedBook, parseHash } from "./render-evangil
 import { mountParallels, stageMinSwipe } from "./parallels.js";
 import { jumpToElement, veilNow, glideToElement } from "./fade-nav.js";
 import { mountChapterRail } from "./chapter-rail.js";
+import { mountBookmarks } from "./bookmarks.js";
 import { mountSwipeNav } from "./swipe-nav.js";
+import { readSwipeX, setSwipeX } from "./gestures.js";
 import { BOOK_BY_ID, TOC_SECTIONS } from "./books.js";
 import {
   wrapCurrentPane,
@@ -154,7 +156,7 @@ async function init() {
     }
 
     function clampSwipeX(maxX) {
-      const x = parseFloat(document.body.style.getPropertyValue("--swipe-x")) || 0;
+      const x = readSwipeX();
       let minX = 0;
       if (document.body.classList.contains("is-narrow")) {
         const openPair = [...document.querySelectorAll(".chapter-pair")].find((p) =>
@@ -165,10 +167,7 @@ async function init() {
       let next = x;
       if (x > maxX) next = maxX;
       if (x < minX) next = minX;
-      if (next !== x) {
-        document.body.style.setProperty("--swipe-x", `${next}px`);
-        document.body.dataset.swipeBase = String(next);
-      }
+      if (next !== x) setSwipeX(next);
     }
 
     let lastEditions = [];
@@ -348,6 +347,7 @@ async function init() {
         editions: lastEditions,
       });
     });
+    mountBookmarks();
 
     window.addEventListener("hashchange", () => {
       const ref = parseHash();

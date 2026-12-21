@@ -1305,6 +1305,14 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   color: var(--text);
 }
 
+/* Verse text stays selectable. Column lock is selection trim, not a style toggle.
+   Same selector as base.css, which otherwise forces aligned verses to none. */
+.book-body.is-aligned .verse,
+.book-body.is-aligned .verse .verse-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .verse[data-highlight="true"] .verse-text {
   border-radius: 0.2em;
   box-decoration-break: clone;
@@ -1602,6 +1610,110 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px var(--accent);
 }
 
+.verse-num {
+  cursor: pointer;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.bookmark-offer {
+  position: fixed;
+  z-index: 55;
+  margin: 0;
+  padding: 0.28rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 0.4rem 1.1rem rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+}
+
+.bookmark-offer:hover,
+.bookmark-offer:focus-visible {
+  color: var(--accent);
+}
+
+.verse-bookmark {
+  position: absolute;
+  z-index: 7;
+  box-sizing: border-box;
+  width: 6px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: transparent;
+  opacity: 0.78;
+  cursor: pointer;
+  pointer-events: auto;
+  appearance: none;
+}
+
+.verse-bookmark::before {
+  content: "";
+  position: absolute;
+  inset: -3px -7px;
+}
+
+.verse-bookmark:hover,
+.verse-bookmark.is-open,
+.verse-bookmark:focus-visible {
+  opacity: 1;
+}
+
+.verse-bookmark:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bookmark-cards {
+  z-index: 5;
+}
+
+.bookmark-card {
+  min-height: 8.5rem;
+}
+
+.bookmark-note-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  min-height: 6.5rem;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+.bookmark-note-text:focus {
+  outline: none;
+}
+
+.bookmark-note-remove {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text-mute);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.bookmark-note-remove:hover,
+.bookmark-note-remove:focus-visible {
+  color: var(--text);
+}
+
 .parallel-stamp {
   position: fixed;
   z-index: 50;
@@ -1772,11 +1884,10 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   overflow: visible;
 }
 
-/* Tracks live on body (outside the stage clip). Narrow hides them during
-   swipe so a bake/translate cannot inflate innerWidth on Android Chrome.
-   Desktop keeps them visible and placeChapterMemos follows the cadre. */
+/* Tracks live on body (outside the stage clip). Narrow follows the swipe
+   with a transform, and drops the transform before the track leaves the
+   screen so scrollWidth stays put. Desktop placeChapterMemos follows live. */
 body.is-narrow.is-swiping .chapter-memo-track {
-  opacity: 0;
   pointer-events: none;
 }
 
@@ -2028,14 +2139,17 @@ body.is-narrow.is-swiping .chapter-memo-track {
   }
 
   /* Chapter rail: peek from the left when alone; sit in the inter-column
-   * gutter when comparing (--rail-left, class is-between). */
+   * gutter when comparing (--rail-left, class is-between).
+   * transform, not left: changing left relayouts the reader every swipe frame. */
   body.lecteur-page[data-book] > .chapter-rail {
-    left: calc(-1 * var(--rail-w) + var(--rail-x, 0px));
+    left: 0;
     top: calc(var(--chrome-h) + var(--safe-top) + 3.35rem);
+    transform: translate3d(calc(-1 * var(--rail-w) + var(--rail-x, 0px)), 0, 0);
   }
 
   body.lecteur-page[data-book] > .chapter-rail.is-between {
-    left: var(--rail-left, 0px);
+    left: 0;
+    transform: translate3d(var(--rail-left, 0px), 0, 0);
   }
 
   /* Chapter bubble: keep side pad, more air top/bottom around the label.
@@ -2050,7 +2164,7 @@ body.is-narrow.is-swiping .chapter-memo-track {
     white-space: normal;
     text-align: center;
     line-height: 1;
-    min-width: 1.1rem;
+    min-width: 1.28rem;
     box-sizing: border-box;
     max-width: none;
     overflow: hidden;
@@ -2063,12 +2177,12 @@ body.is-narrow.is-swiping .chapter-memo-track {
   }
 
   .parallel-memo-sig {
-    font-size: 0.48rem;
+    font-size: 0.58rem;
     letter-spacing: 0.01em;
   }
 
   .parallel-memo-ch {
-    font-size: 0.6rem;
+    font-size: 0.72rem;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
   }
@@ -2084,14 +2198,14 @@ body.is-narrow.is-swiping .chapter-memo-track {
   .reading-card .verse,
   .chapter-mask .verse,
   .chapter-pair .verse {
-    grid-template-columns: 1.1rem minmax(0, 1fr);
+    grid-template-columns: 1.28rem minmax(0, 1fr);
     column-gap: 0.12rem;
   }
 
   .verse-num {
     text-align: right;
     padding-top: 0.12em;
-    font-size: 0.62rem;
+    font-size: 0.74rem;
   }
 
   /*
@@ -2102,7 +2216,7 @@ body.is-narrow.is-swiping .chapter-memo-track {
    */
   .chapter-pair > .verse-line > .chapter-label,
   .chapter-pair > .verse-line > .verse {
-    padding-left: 1.35rem;
+    padding-left: 1.7rem;
     padding-right: 0.55rem;
     border-left: none;
     border-right: none;

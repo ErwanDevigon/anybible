@@ -98,9 +98,9 @@ body.is-swipe-commit > .edition-pane.is-current {
     opacity var(--swipe-commit-dur) var(--swipe-commit-ease);
 }
 
-body.is-swiping,
-body.is-swiping * {
-  cursor: grabbing !important;
+/* Do not set cursor here: it inherits, so the swipe class restyles every
+   node (~200ms on the phone). overflow-anchor does not. */
+body.is-swiping {
   overflow-anchor: none;
 }
 

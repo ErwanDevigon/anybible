@@ -2,8 +2,9 @@
  * Mouse: MMB grab-pan. LMB is ordinary text selection (one column).
  * Touch still pans. A trackpad's horizontal wheel pans the same way.
  * Vertical = document scroll. Horizontal = slide on a wider virtual stage.
- * Arrow keys and a committed touch swipe snap to the next frame edge-to-edge;
- * a slight pan can leave a peek offset. Wheel stays free.
+ * Narrow arrow keys and a committed touch swipe snap to the next frame edge-to-edge.
+ * Desktop arrow keys and a committed mouse pan move to the next cadre and keep the current left edge.
+ * A slight pan can leave a peek offset. Wheel stays free.
  */
 
 const SLOP = 8;
@@ -125,14 +126,56 @@ function bindNarrowWatch() {
   window.visualViewport?.addEventListener("resize", onViewport);
 }
 
-function readX(root) {
+/** Swipe offset. Narrow keeps it off inherited body variables (~200ms restyle). */
+export function readSwipeX(root = document.body) {
+  if (!root) return 0;
+  const stored = root.dataset.swipeX;
+  if (stored != null && stored !== "") {
+    const n = parseFloat(stored);
+    if (Number.isFinite(n)) return n;
+  }
   return parseFloat(root.style.getPropertyValue("--swipe-x")) || 0;
+}
+
+function narrowPanNodes() {
+  if (document.body.classList.contains("messe-page")) {
+    return document.querySelectorAll(
+      "body.is-narrow.messe-page > .site-main > .messe-panel"
+    );
+  }
+  return document.querySelectorAll(
+    "body.is-narrow > .edition-pane.is-current > .site-main"
+  );
+}
+
+function paintNarrowSwipe(px) {
+  const t = `translate3d(${px}px,0,0)`;
+  narrowPanNodes().forEach((node) => {
+    if (node.style.transform !== t) node.style.transform = t;
+  });
+}
+
+/** Paint and remember the swipe offset. Narrow avoids writing --swipe-x on body. */
+export function setSwipeX(px) {
+  const root = document.body;
+  const n = Number(px) || 0;
+  root.dataset.swipeX = String(n);
+  root.dataset.swipeBase = String(n);
+  if (root.classList.contains("is-narrow")) paintNarrowSwipe(n);
+  else root.style.setProperty("--swipe-x", `${n}px`);
+}
+
+function readX(root) {
+  return readSwipeX(root);
 }
 
 function setProgress(root, px) {
   const w = Math.max(1, window.innerWidth);
   const p = Math.max(0, Math.min(1, px / w));
-  root.style.setProperty("--swipe-p", p.toFixed(4));
+  // --swipe-p inherits. Rewriting it on body restyles the whole reader.
+  if (!root.classList.contains("is-narrow")) {
+    root.style.setProperty("--swipe-p", p.toFixed(4));
+  }
   if (p > 0.5) root.dataset.swipeReveal = "left";
   else delete root.dataset.swipeReveal;
   const neighbor = root.querySelector(".edition-pane.is-neighbor");
@@ -157,23 +200,11 @@ function closestCol(node) {
 }
 
 function markSelectCol(col) {
-  if (col) document.body.dataset.selectCol = col;
+  const next = col || "";
+  if ((document.body.dataset.selectCol || "") === next) return;
+  // Dataset only. Toggling user-select on every verse restyles the reader.
+  if (next) document.body.dataset.selectCol = next;
   else delete document.body.dataset.selectCol;
-  let style = document.getElementById("lsb-select-col");
-  if (!style) {
-    style = document.createElement("style");
-    style.id = "lsb-select-col";
-    document.head.appendChild(style);
-  }
-  if (!col) {
-    style.textContent = "";
-    return;
-  }
-  const c = CSS.escape(col);
-  style.textContent =
-    `.book-body.is-aligned .verse[data-col="${c}"],` +
-    `.book-body.is-aligned .verse[data-col="${c}"] .verse-text{` +
-    `user-select:text;-webkit-user-select:text}`;
 }
 
 function trimSelectionToCol(col) {
@@ -234,6 +265,17 @@ function caretInCol(x, y, col) {
  * @param {HTMLElement} [root]
  * @returns {() => void} dispose
  */
+/** @type {((px: number, kind?: "snap"|"commit") => void) | null} */
+let panCommit = null;
+
+/** Animate the stage to a swipe offset (bookmark note, programmatic cadre). */
+export function commitSwipe(px, kind = "commit") {
+  if (panCommit) panCommit(px, kind);
+  else {
+    setSwipeX(Math.round(px));
+  }
+}
+
 export function bindGrabPan(root = document.body) {
   bindNarrowWatch();
   let sess = null;
@@ -265,21 +307,31 @@ export function bindGrabPan(root = document.body) {
    * Geometry used by swipe. Measured in one read pass, then reused so settle
    * never does write→read→write (Chrome "Forced reflow" violations).
    */
-  let geom = { step: 0, railW: 0, safeLeft: 0, count: 1, fs: 16, ok: false };
+  let geom = { step: 0, railW: 0, safeLeft: 0, count: 1, fs: 16, vw: 0, ok: false };
 
   function invalidateGeom() {
     geom.ok = false;
   }
 
-  function measureGeom() {
-    if (geom.ok) return geom;
-    const fs =
-      parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const count =
+  /** Live column count. Cached geom must not survive Comparer on/off. */
+  function readEditionCount() {
+    const inline = document.body.style.getPropertyValue("--edition-count").trim();
+    if (inline) return parseInt(inline, 10) || 1;
+    return (
       parseInt(
         getComputedStyle(document.body).getPropertyValue("--edition-count").trim(),
         10
-      ) || 1;
+      ) || 1
+    );
+  }
+
+  function measureGeom() {
+    const count = readEditionCount();
+    // Compare toggles change --edition-count and --edition-gap. A stale count
+    // kept the rail on the compare path after the second column was removed.
+    if (geom.ok && geom.count === count) return geom;
+    const fs =
+      parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const safeLeft =
       parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue("--safe-left")
@@ -305,7 +357,7 @@ export function bindGrabPan(root = document.body) {
       if (sample) step = sample.getBoundingClientRect().width + 1.65 * fs;
       else step = Math.max(240, layoutViewportWidth() * 0.42);
     }
-    geom = { step, railW, safeLeft, count, fs, ok: true };
+    geom = { step, railW, safeLeft, count, fs, vw: layoutViewportWidth(), ok: true };
     return geom;
   }
 
@@ -314,7 +366,7 @@ export function bindGrabPan(root = document.body) {
   }
 
   function editionCount() {
-    return measureGeom().count;
+    return readEditionCount();
   }
 
   function clearCompareVars() {
@@ -338,7 +390,10 @@ export function bindGrabPan(root = document.body) {
       clearCompareVars();
       return;
     }
-    document.body.style.setProperty("--edition-gap", "var(--rail-w, 2.4rem)");
+    const gap = "var(--rail-w, 2.4rem)";
+    if (document.body.style.getPropertyValue("--edition-gap") !== gap) {
+      document.body.style.setProperty("--edition-gap", gap);
+    }
     document.body.style.removeProperty("--edition-step");
     document.body.style.removeProperty("--compare-rail-slot");
     syncEditionColWidth(true);
@@ -349,21 +404,12 @@ export function bindGrabPan(root = document.body) {
    * - 1 edition: peek from the left with a small positive swipe.
    * - compare: sit in the gap between cadres (no overlap with text).
    */
-  function placeRailBetween(rail, railW) {
-    const boxes = [];
-    const seen = new Set();
-    document.querySelectorAll(".chapter-pair .verse[data-col]").forEach((v) => {
-      const col = v.dataset.col;
-      if (!col || seen.has(col)) return;
-      seen.add(col);
-      boxes.push(v.getBoundingClientRect());
-    });
-    boxes.sort((a, b) => a.left - b.left);
-    if (boxes.length < 2) {
-      rail?.classList.remove("is-between");
-      return;
-    }
-    const vw = layoutViewportWidth();
+  /** Column edges measured at the last settle, with the swipe they belong to. */
+  let railBoxes = [];
+  let railBoxSwipe = 0;
+
+  function applyRailBetween(rail, railW, boxes) {
+    const vw = geom.vw || layoutViewportWidth();
     let visIdx = boxes.findIndex((b) => b.left < vw / 2 && b.right > vw / 2);
     if (visIdx < 0) visIdx = boxes.length - 1;
     // Prefer the gutter beside the visible cadre (after it toward primary, else before).
@@ -390,13 +436,45 @@ export function bindGrabPan(root = document.body) {
     let left = best.mid - railW / 2;
     left = Math.max(best.gapL, Math.min(best.gapR - railW, left));
     rail?.classList.add("is-between");
-    root.style.setProperty("--rail-left", `${Math.round(left)}px`);
+    // Inline transform only. --rail-left on body inherits and restyles every verse.
+    const t = `translate3d(${Math.round(left)}px,0,0)`;
+    if (rail && rail.style.transform !== t) rail.style.transform = t;
+  }
+
+  function placeRailBetween(rail, railW) {
+    const boxes = [];
+    const seen = new Set();
+    document.querySelectorAll(".chapter-pair .verse[data-col]").forEach((v) => {
+      const col = v.dataset.col;
+      if (!col || seen.has(col)) return;
+      seen.add(col);
+      const box = v.getBoundingClientRect();
+      boxes.push({ left: box.left, right: box.right });
+    });
+    boxes.sort((a, b) => a.left - b.left);
+    railBoxes = boxes;
+    railBoxSwipe = readX(root);
+    if (boxes.length < 2) {
+      rail?.classList.remove("is-between");
+      return;
+    }
+    applyRailBetween(rail, railW, boxes);
+  }
+
+  /** Compare rail follows the cached seam. No rect reads during the drag. */
+  function writeRailBetween(px) {
+    if (railBoxes.length < 2 || !geom.ok) return;
+    const rail = document.querySelector("body.lecteur-page[data-book] > .chapter-rail");
+    const d = px - railBoxSwipe;
+    const boxes = railBoxes.map((b) => ({ left: b.left + d, right: b.right + d }));
+    applyRailBetween(rail, geom.railW, boxes);
   }
 
   /** Writes only — uses cached step/railW, no layout reads. */
   function syncRailX(px) {
     const rail = document.querySelector("body.lecteur-page[data-book] > .chapter-rail");
     if (!isNarrow()) {
+      if (rail) rail.style.transform = "";
       root.style.removeProperty("--rail-x");
       root.style.removeProperty("--rail-left");
       rail?.classList.remove("is-between");
@@ -404,28 +482,114 @@ export function bindGrabPan(root = document.body) {
       document.body.style.removeProperty("--edition-col");
       document.body.style.removeProperty("--edition-step");
       document.body.style.removeProperty("--compare-rail-slot");
+      railBoxes = [];
       return;
     }
-    const g = measureGeom();
     syncEditionColWidth(true);
     const prevGap = document.body.style.getPropertyValue("--edition-gap");
+    // Gap first: dropping compare must shrink --edition-step before the remeasure.
     syncCompareGap();
+    const g = measureGeom();
     const gapChanged =
       document.body.style.getPropertyValue("--edition-gap") !== prevGap;
 
     if (g.count < 2) {
+      railBoxes = [];
       rail?.classList.remove("is-between");
-      root.style.removeProperty("--rail-left");
-      let railX = 0;
-      if (px > 0 && px < g.step * 0.45) railX = Math.min(px, g.railW);
-      root.style.setProperty("--rail-x", `${Math.round(railX)}px`);
+      if (rail) {
+        const shift = Math.round(-g.railW + railPeekPx(px, g));
+        const t = `translate3d(${shift}px,0,0)`;
+        if (rail.style.transform !== t) rail.style.transform = t;
+      }
       return;
     }
 
-    root.style.setProperty("--rail-x", "0px");
-    // Rect reads after style writes → forced reflow. Always next frame.
+    // Rect reads after any style write. Always next frame.
     requestAnimationFrame(() => placeRailBetween(rail, g.railW));
     void gapChanged;
+  }
+
+  /** Narrow bubbles sit on body, so they do not ride the stage transform. */
+  let memoTracks = null;
+  let memoBase = 0;
+
+  function armMemoFollow(px) {
+    if (!isNarrow()) return;
+    memoBase = px;
+    memoTracks = [...document.querySelectorAll(".chapter-memo-track")];
+  }
+
+  function writeMemoFollow(px) {
+    if (!isNarrow()) return;
+    if (!memoTracks) armMemoFollow(readX(root));
+    const d = Math.round(px - memoBase);
+    const vw = geom.vw || 0;
+    for (let i = 0; i < memoTracks.length; i += 1) {
+      const track = memoTracks[i];
+      if (track.style.visibility === "hidden") {
+        if (track.style.transform) track.style.transform = "";
+        continue;
+      }
+      const left = parseFloat(track.style.left) || 0;
+      const w = parseFloat(track.style.width) || 22;
+      let shift = d;
+      // Fully outside: drop the transform. A box past the right edge grows scrollWidth.
+      if (left + shift + w < 0 || (vw > 0 && left + shift > vw)) {
+        if (track.style.transform) track.style.transform = "";
+        track.style.visibility = "hidden";
+        continue;
+      }
+      // Keep the right edge inside the viewport while the bubble is still visible.
+      if (vw > 0 && left + w + shift > vw) shift = Math.round(vw - w - left);
+      const t = shift ? `translate3d(${shift}px,0,0)` : "";
+      if (track.style.transform !== t) track.style.transform = t;
+    }
+  }
+
+  function clearMemoFollow() {
+    if (!memoTracks) return;
+    for (let i = 0; i < memoTracks.length; i += 1) {
+      if (memoTracks[i].style.transform) memoTracks[i].style.transform = "";
+    }
+    memoTracks = null;
+  }
+
+  /** Single-edition peek: positive swipe reveals the left rail, capped at its width. */
+  function railPeekPx(px, g) {
+    if (px > 0 && px < g.step * 0.45) return Math.min(px, g.railW);
+    return 0;
+  }
+
+  /**
+   * Live rail follow. Cached geom only — no measure, no compare placement.
+   * The chapter rail is position:fixed, so it does not ride the stage transform.
+   */
+  function writeRailPeek(px) {
+    if (!isNarrow()) return;
+    const count = readEditionCount();
+    if (count >= 2) {
+      writeRailBetween(px);
+      return;
+    }
+    if (!geom.ok || geom.count !== count) return;
+    const rail = document.querySelector("body.lecteur-page[data-book] > .chapter-rail");
+    if (!rail) return;
+    const shift = Math.round(-geom.railW + railPeekPx(px, geom));
+    const t = `translate3d(${shift}px,0,0)`;
+    if (rail.style.transform !== t) rail.style.transform = t;
+  }
+
+  /** Current translate X. Inline style is the snap target; computed style is the painted offset. */
+  function readPaintedTx(node, fallback) {
+    if (!node) return fallback;
+    const tr = getComputedStyle(node).transform;
+    if (!tr || tr === "none") return fallback;
+    const open = tr.indexOf("(");
+    const close = tr.lastIndexOf(")");
+    if (open < 0 || close < 0) return fallback;
+    const parts = tr.slice(open + 1, close).split(",");
+    const tx = parseFloat(parts.length === 6 ? parts[4] : parts[12]);
+    return Number.isFinite(tx) ? tx : fallback;
   }
 
   /** Edition stops only (no open-card rects) — safe after style writes. */
@@ -462,8 +626,17 @@ export function bindGrabPan(root = document.body) {
     ps.forEach((p, i) => p.classList.toggle("is-bar-current", i === idx));
   }
 
-  /** Persist swipe offset for CSS / readers of --swipe-x. */
+  /** Persist swipe offset. Narrow paints inline transform; body vars restyle every verse. */
   function writeSwipeX(px) {
+    root.dataset.swipeX = String(px);
+    if (isNarrow()) {
+      const t = `translate3d(${px}px,0,0)`;
+      const nodes = liveTargets && liveTargets.length ? liveTargets : [...panTargets()];
+      for (let i = 0; i < nodes.length; i += 1) {
+        if (nodes[i].style.transform !== t) nodes[i].style.transform = t;
+      }
+      return;
+    }
     root.style.setProperty("--swipe-x", `${px}px`);
   }
 
@@ -517,11 +690,13 @@ export function bindGrabPan(root = document.body) {
       nodes[i].style.transform = t;
     }
     // Desktop memos live on body (not on the transformed pane). Recalc left
-    // while the cadre moves; narrow keeps the settle-only path.
+    // while the cadre moves. Narrow bubbles follow with a track transform.
     if (!isNarrow()) {
       document.body.dispatchEvent(
         new CustomEvent("lsb:swipe-live", { detail: { x: n } })
       );
+    } else {
+      writeMemoFollow(n);
     }
   }
 
@@ -543,7 +718,10 @@ export function bindGrabPan(root = document.body) {
     const n = snapLivePx(px);
     livePx = n;
     writeSwipeX(n);
-    clearLiveTransform();
+    writeRailPeek(n);
+    // Narrow CSS transform stays at --swipe-x: 0. Clearing the inline
+    // transform would jump the stage home.
+    if (!isNarrow()) clearLiveTransform();
     return n;
   }
 
@@ -554,8 +732,8 @@ export function bindGrabPan(root = document.body) {
   }
 
   /**
-   * Live pan: one compositor write per frame. No --swipe-x, no rail peek,
-   * no getComputedStyle, no memos.
+   * Live pan: one compositor write per frame, plus the fixed chapter-rail peek.
+   * No --swipe-x, no getComputedStyle, no memos.
    */
   function setXLive(px) {
     ensureLiveTargets();
@@ -563,7 +741,9 @@ export function bindGrabPan(root = document.body) {
     if (liveRaf) return;
     liveRaf = requestAnimationFrame(() => {
       liveRaf = 0;
+      const n = snapLivePx(livePx);
       applyLiveTransform(livePx);
+      writeRailPeek(n);
     });
   }
 
@@ -581,6 +761,7 @@ export function bindGrabPan(root = document.body) {
       root.dispatchEvent(
         new CustomEvent("lsb:pan", { detail: { x: px, sync: true, horiz: true } })
       );
+      clearMemoFollow();
       requestAnimationFrame(() => {
         setProgress(root, px);
         syncRailX(px);
@@ -654,10 +835,17 @@ export function bindGrabPan(root = document.body) {
     let done = false;
     let snapFollowRaf = 0;
     const followSnapMemos = () => {
-      if (done || isNarrow()) return;
-      document.body.dispatchEvent(
-        new CustomEvent("lsb:swipe-live", { detail: { x: livePx } })
-      );
+      if (done) return;
+      if (isNarrow()) {
+        // Rail is fixed: follow the painted stage, not the snap target.
+        const painted = readPaintedTx(nodes[0], cur);
+        writeRailPeek(painted);
+        writeMemoFollow(painted);
+      } else {
+        document.body.dispatchEvent(
+          new CustomEvent("lsb:swipe-live", { detail: { x: livePx } })
+        );
+      }
       snapFollowRaf = requestAnimationFrame(followSnapMemos);
     };
     const finish = () => {
@@ -686,7 +874,7 @@ export function bindGrabPan(root = document.body) {
       }
       requestAnimationFrame(() => {
         applyLiveTransform(target);
-        if (!isNarrow()) snapFollowRaf = requestAnimationFrame(followSnapMemos);
+        snapFollowRaf = requestAnimationFrame(followSnapMemos);
       });
     });
     snapTimer = window.setTimeout(finish, dur + 80);
@@ -852,10 +1040,75 @@ export function bindGrabPan(root = document.body) {
     if (document.querySelector(".edition-menu, .parallels-menu")) return;
     e.preventDefault();
     const cur = readX(root);
+    // Desktop: the next cadre takes the place of the current one.
+    // Flush stops would park a citation card on the left edge of the window.
+    if (!isNarrow()) {
+      const frames = desktopCadres();
+      const here = currentCadre(frames);
+      if (!here) return;
+      const idx = frames.indexOf(here);
+      const dest = e.key === "ArrowLeft" ? frames[idx - 1] : frames[idx + 1];
+      if (!dest) return;
+      const next = cur + (here.left - dest.left);
+      if (Math.abs(next - cur) < 2) return;
+      animateTo(next, "commit");
+      return;
+    }
     const dir = e.key === "ArrowLeft" ? 1 : -1;
     const next = stepStop(cur, dir);
     if (Math.abs(next - cur) < 2) return;
     animateTo(next, "commit");
+  }
+
+  /** Desktop cadres in reading order: edition columns, then open citation cards. */
+  function desktopCadres() {
+    const items = [];
+    if (document.body.classList.contains("messe-page")) {
+      const row =
+        [...document.querySelectorAll(".reading-row")].find((r) => {
+          const box = r.getBoundingClientRect();
+          return box.bottom > 80 && box.top < window.innerHeight - 40;
+        }) || document.querySelector(".reading-row");
+      row?.querySelectorAll(":scope > .reading-card").forEach((card) => items.push(card));
+    } else {
+      const pair =
+        [...document.querySelectorAll(".chapter-pair")].find((p) => {
+          const box = p.getBoundingClientRect();
+          return box.bottom > 80 && box.top < window.innerHeight;
+        }) || document.querySelector(".chapter-pair");
+      const cols = new Set();
+      pair?.querySelectorAll(".verse[data-col]").forEach((verse) => {
+        const col = verse.dataset.col || "";
+        if (!col || cols.has(col)) return;
+        cols.add(col);
+        items.push(verse);
+      });
+      if (!items.length && pair) items.push(pair);
+    }
+    document
+      .querySelectorAll(".parallel-cards.is-open > .parallel-card")
+      .forEach((card) => items.push(card));
+    return items
+      .map((el) => {
+        const box = el.getBoundingClientRect();
+        return { el, left: box.left, right: box.right };
+      })
+      .filter((frame) => frame.right - frame.left > 8)
+      .sort((a, b) => a.left - b.left);
+  }
+
+  function currentCadre(frames) {
+    let best = null;
+    let bestVis = 0;
+    for (const frame of frames) {
+      const vis =
+        Math.min(frame.right, window.innerWidth) - Math.max(frame.left, 0);
+      if (vis > bestVis) {
+        bestVis = vis;
+        best = frame;
+      }
+    }
+    return best;
   }
 
   function unbindWindow() {
@@ -884,6 +1137,9 @@ export function bindGrabPan(root = document.body) {
     const step = stepPx();
     // Stops before any live transform write — uses cached seat stops when warm.
     const stops = pageStops(step, xBase);
+    const desktopHere = !isNarrow() && e.pointerType === "mouse"
+      ? currentCadre(desktopCadres())
+      : null;
     sess = {
       id: e.pointerId,
       type: e.pointerType,
@@ -898,6 +1154,8 @@ export function bindGrabPan(root = document.body) {
       tLast: now,
       step,
       stops,
+      cadreEl: desktopHere?.el || null,
+      slotLeft: desktopHere ? desktopHere.left : null,
       samples: [{ t: now, x: e.clientX }],
     };
 
@@ -948,6 +1206,7 @@ export function bindGrabPan(root = document.body) {
       sess.dragging = true;
       clearSnapClass();
       root.classList.add("is-swiping");
+      armMemoFollow(sess.xBase);
       // Cache pan nodes once; live frames only touch style.transform.
       ensureLiveTargets();
       window.getSelection()?.removeAllRanges();
@@ -980,6 +1239,8 @@ export function bindGrabPan(root = document.body) {
     const speed = sampleSpeed(sess);
     const step = sess.step || stepPx();
     const stops = sess.stops;
+    const cadreEl = sess.cadreEl;
+    const slotLeft = sess.slotLeft;
     sess = null;
     unbindWindow();
     root.classList.remove("is-swiping");
@@ -992,6 +1253,8 @@ export function bindGrabPan(root = document.body) {
     // Flush pending rAF so livePx matches the last finger pixel.
     cancelLiveRaf();
     applyLiveTransform(livePx);
+    writeRailPeek(snapLivePx(livePx));
+    writeMemoFollow(snapLivePx(livePx));
     const cur = snapLivePx(livePx);
 
     /** Peek settle after paint — never block the release frame with memos. */
@@ -1018,18 +1281,37 @@ export function bindGrabPan(root = document.body) {
       const peekKeep = narrow ? PEEK_KEEP_PX_NARROW : PEEK_KEEP_PX;
       if (abs >= threshold || flick) {
         const sign = Math.sign(delta) || (delta >= 0 ? 1 : -1);
-        const next = stepStop(start, sign, stops);
-        if (Math.abs(next - start) > 2) {
-          // Finger past the next stop with nothing beyond → keep peek
-          // (multi-card citation rows used to yank back to card 1's seat).
-          const pastNext =
-            (sign < 0 && cur < next - 2) || (sign > 0 && cur > next + 2);
-          const further = stepStop(next, sign, stops);
-          if (pastNext && Math.abs(further - next) <= 2) settlePeek(cur);
-          else animateTo(next, "commit");
+        if (!narrow && !touch) {
+          // Same landing as desktop arrows: the next cadre takes the slot
+          // the current cadre occupied when the drag started.
+          const frames = desktopCadres();
+          const idx = frames.findIndex((frame) => frame.el === cadreEl);
+          const dest = idx < 0 ? null : sign < 0 ? frames[idx + 1] : frames[idx - 1];
+          if (!dest || slotLeft == null) {
+            settlePeek(cur);
+          } else {
+            const next = cur + (slotLeft - dest.left);
+            const further = sign < 0 ? frames[idx + 2] : frames[idx - 2];
+            const pastNext =
+              (sign < 0 && cur < next - 2) || (sign > 0 && cur > next + 2);
+            if (pastNext && !further) settlePeek(cur);
+            else if (Math.abs(next - start) < 2) settlePeek(cur);
+            else animateTo(next, "commit");
+          }
         } else {
-          // No further cadre — keep the finger offset (deep citation / overhang).
-          settlePeek(cur);
+          const next = stepStop(start, sign, stops);
+          if (Math.abs(next - start) > 2) {
+            // Finger past the next stop with nothing beyond → keep peek
+            // (multi-card citation rows used to yank back to card 1's seat).
+            const pastNext =
+              (sign < 0 && cur < next - 2) || (sign > 0 && cur > next + 2);
+            const further = stepStop(next, sign, stops);
+            if (pastNext && Math.abs(further - next) <= 2) settlePeek(cur);
+            else animateTo(next, "commit");
+          } else {
+            // No further cadre — keep the finger offset (deep citation / overhang).
+            settlePeek(cur);
+          }
         }
       } else if (abs < peekKeep) {
         // Open citation cards are often wider than the slot. A small nudge
@@ -1117,6 +1399,8 @@ export function bindGrabPan(root = document.body) {
   window.addEventListener("keydown", onKey);
   window.addEventListener("wheel", onWheel, { passive: false });
 
+  panCommit = (px, kind = "commit") => animateTo(px, kind);
+
   // Initial chrome sync (name bar + rail) without moving the stage.
   syncRailX(readX(root));
   syncBarCurrent(readX(root));
@@ -1136,6 +1420,7 @@ export function bindGrabPan(root = document.body) {
   document.addEventListener("lsb:narrow", onNarrow);
 
   return () => {
+    if (panCommit) panCommit = null;
     unbindWindow();
     cancelLiveRaf();
     window.clearTimeout(snapTimer);
@@ -1158,6 +1443,12 @@ export function bindGrabPan(root = document.body) {
     clearSnapClass();
     root.style.removeProperty("--swipe-x");
     root.style.removeProperty("--swipe-p");
+    delete root.dataset.swipeX;
+    if (isNarrow()) {
+      narrowPanNodes().forEach((node) => {
+        node.style.transform = "";
+      });
+    }
     root.style.removeProperty("--rail-x");
     root.style.removeProperty("--rail-left");
     document.body.style.removeProperty("--edition-gap");

@@ -122,6 +122,26 @@ export function setParallelKindEnabled(kind, on) {
   syncParallelsTrigger();
 }
 
+const BOOKMARK_SHOW_KEY = "lsb-show-bookmarks";
+
+/** Bookmark strokes stay visible unless the suggestions menu hides them. */
+export function bookmarksShown() {
+  try {
+    return localStorage.getItem(BOOKMARK_SHOW_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setBookmarksShown(on) {
+  try {
+    localStorage.setItem(BOOKMARK_SHOW_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode */
+  }
+  document.dispatchEvent(new CustomEvent("lsb:bookmarks", { detail: { on: !!on } }));
+}
+
 export function mountParallelsToggle() {
   const nav = document.createElement("nav");
   nav.className = "parallels-toggle";
@@ -881,6 +901,34 @@ function openParallelsMenu(anchor) {
       e.preventDefault();
       e.stopPropagation();
       setParallelKindEnabled(kind, !parallelKindSelected(kind));
+      paint();
+    });
+    li.append(btn);
+    menu.append(li);
+  }
+
+  {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "parallels-menu-btn";
+    btn.dataset.kind = "bookmarks";
+    const mark = document.createElement("span");
+    mark.className = "parallels-check";
+    mark.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.textContent = t("bookmarks");
+    const paint = () => {
+      const on = bookmarksShown();
+      mark.textContent = on ? "✓" : "";
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    };
+    paint();
+    btn.append(mark, label);
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setBookmarksShown(!bookmarksShown());
       paint();
     });
     li.append(btn);
