@@ -3,6 +3,15 @@
   padding-top: var(--space-5);
 }
 
+/* Home sommaire: vertical scroll stays native; horizontal swipe switches AT/NT. */
+body.lecteur-page:not([data-book]) {
+  touch-action: pan-y;
+}
+
+body.lecteur-page:not([data-book]) [data-gospel-pickers] {
+  touch-action: pan-y;
+}
+
 body.has-editions {
   --rail-w: 0px;
   --book-bar-h: 0px;
@@ -1763,10 +1772,10 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   overflow: visible;
 }
 
-/* Tracks live on body (outside the stage clip). Hiding them during swipe
-   avoids translate/bake left past the viewport, which inflated innerWidth
-   on Android Chrome when comparing editions. */
-body.is-swiping .chapter-memo-track {
+/* Tracks live on body (outside the stage clip). Narrow hides them during
+   swipe so a bake/translate cannot inflate innerWidth on Android Chrome.
+   Desktop keeps them visible and placeChapterMemos follows the cadre. */
+body.is-narrow.is-swiping .chapter-memo-track {
   opacity: 0;
   pointer-events: none;
 }

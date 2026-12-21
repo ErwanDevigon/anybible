@@ -1585,8 +1585,14 @@ function syncChromeCover(track, visual, sy, pin) {
  * horizOnly: reuse cached Y/lineH; only re-read left/visibility (swipe settle).
  */
 function placeChapterMemos(opts = {}) {
-  // Live swipe owns the frame — layout reads here cause Forced reflow.
-  if (document.body.classList.contains("is-swiping")) return;
+  // Narrow live swipe owns the frame — layout reads here cause Forced reflow.
+  // Desktop keeps memos glued to the cadre while the pane moves.
+  if (
+    document.body.classList.contains("is-swiping") &&
+    document.body.classList.contains("is-narrow")
+  ) {
+    return;
+  }
   const hostSet = opts.hosts?.length ? new Set(opts.hosts) : null;
   const horizOnly = !!opts.horizOnly;
   if (!hostSet) {
@@ -2432,14 +2438,31 @@ function bindGlobal() {
     scheduleMemos();
   });
   let panMemoRaf = 0;
+  if (!document.body.dataset.swipeLiveMemos) {
+    document.body.dataset.swipeLiveMemos = "1";
+    document.body.addEventListener("lsb:swipe-live", () => {
+      if (document.body.classList.contains("is-narrow")) return;
+      placeChapterMemos({ horizOnly: true });
+    });
+  }
   document.body.addEventListener("lsb:pan", (e) => {
     // Memos only. Do not syncRails here — content-relative rail left already
     // rides the swipe transform; a resync fought peek and froze open cards.
-    if (document.body.classList.contains("is-swiping")) return;
+    if (
+      document.body.classList.contains("is-swiping") &&
+      document.body.classList.contains("is-narrow")
+    ) {
+      return;
+    }
     const horizOnly = !!(e.detail && e.detail.horiz);
     const sync = !!(e.detail && e.detail.sync);
     const run = () => {
-      if (document.body.classList.contains("is-swiping")) return;
+      if (
+        document.body.classList.contains("is-swiping") &&
+        document.body.classList.contains("is-narrow")
+      ) {
+        return;
+      }
       placeChapterMemos(horizOnly ? { horizOnly: true } : undefined);
     };
     // settleChrome passes sync so memos measure in the same frame as seat

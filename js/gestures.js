@@ -483,8 +483,9 @@ export function bindGrabPan(root = document.body) {
         "body.is-narrow > .edition-pane.is-current > .site-main"
       );
     }
+    // Desktop compare names ride --swipe-x; live pan must move them with the cadres.
     return document.querySelectorAll(
-      "body > .site-main, body > .site-footer, body > .edition-pane.is-current"
+      "body > .site-main, body > .site-footer, body > .edition-pane.is-current, .edition-name-bar > .edition-name-stage, .active-edition-bar.is-compared > .edition-name-stage"
     );
   }
 
@@ -514,6 +515,13 @@ export function bindGrabPan(root = document.body) {
     if (!nodes) return;
     for (let i = 0; i < nodes.length; i += 1) {
       nodes[i].style.transform = t;
+    }
+    // Desktop memos live on body (not on the transformed pane). Recalc left
+    // while the cadre moves; narrow keeps the settle-only path.
+    if (!isNarrow()) {
+      document.body.dispatchEvent(
+        new CustomEvent("lsb:swipe-live", { detail: { x: n } })
+      );
     }
   }
 
@@ -644,10 +652,19 @@ export function bindGrabPan(root = document.body) {
     }
 
     let done = false;
+    let snapFollowRaf = 0;
+    const followSnapMemos = () => {
+      if (done || isNarrow()) return;
+      document.body.dispatchEvent(
+        new CustomEvent("lsb:swipe-live", { detail: { x: livePx } })
+      );
+      snapFollowRaf = requestAnimationFrame(followSnapMemos);
+    };
     const finish = () => {
       if (done) return;
       done = true;
       window.clearTimeout(snapTimer);
+      if (snapFollowRaf) cancelAnimationFrame(snapFollowRaf);
       for (let i = 0; i < nodes.length; i += 1) {
         nodes[i].removeEventListener("transitionend", onEnd);
         nodes[i].style.transition = "";
@@ -669,6 +686,7 @@ export function bindGrabPan(root = document.body) {
       }
       requestAnimationFrame(() => {
         applyLiveTransform(target);
+        if (!isNarrow()) snapFollowRaf = requestAnimationFrame(followSnapMemos);
       });
     });
     snapTimer = window.setTimeout(finish, dur + 80);
