@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#020203" />
+    <meta name="description" content="Signets — La Sainte Bible" />
+    <title>Signets — La Sainte Bible</title>
+    <style>
+      html { background: #020203; color: #f3efe6; }
+    </style>
+    <link rel="stylesheet" href="css/tokens.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/lecteur.css" />
+  </head>
+  <body class="lecteur-page signets-page">
+    <header class="site-header">
+      <a class="brand" href="index.html"><strong>La Sainte Bible</strong></a>
+      <a class="nav-center" href="index.html">La Bible</a>
+      <nav class="nav-links" aria-label="Navigation principale">
+        <a href="messe.html">Messe du jour</a>
+      </nav>
+    </header>
+
+    <main class="site-main">
+      <div class="signets-panel">
+        <div class="signets-list" data-signets></div>
+        <div class="parallel-cards signets-cards" hidden></div>
+      </div>
+    </main>
+
+    <script type="module" src="js/signets.js"></script>
+  </body>
+</html>

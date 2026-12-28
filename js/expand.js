@@ -84,6 +84,8 @@ let padApplied = 0;
 let padHost = null;
 let padBase = 0;
 let padInline = "";
+/** @type {string | null} */
+let signetsMinSaved = null;
 
 function headroomHost() {
   return (
@@ -143,6 +145,30 @@ function openingCardGap() {
   return 1.5 * fs;
 }
 
+/**
+ * A short Signets page can absorb headroom padding without growing
+ * scrollHeight. The compensating scroll then does nothing and the
+ * bookmark list drops. Force enough range for that scroll.
+ * @param {number} px
+ */
+function syncSignetsScrollRoom(px) {
+  const body = document.body;
+  if (!body.classList.contains("signets-page")) return;
+  if (!px) {
+    if (signetsMinSaved !== null) {
+      body.style.minHeight = signetsMinSaved;
+      signetsMinSaved = null;
+    }
+    return;
+  }
+  if (signetsMinSaved === null) signetsMinSaved = body.style.minHeight;
+  const clientH = document.documentElement.clientHeight || window.innerHeight;
+  const need = clientH + px;
+  if (document.documentElement.scrollHeight < need) {
+    body.style.minHeight = `${need}px`;
+  }
+}
+
 function applyHeadroom(next) {
   const px = Math.max(0, Math.round(next));
   const delta = px - padApplied;
@@ -160,6 +186,7 @@ function applyHeadroom(next) {
   bindPadHost(host);
   padApplied = px;
   host.style.paddingTop = px ? `${padBase + px}px` : padInline;
+  syncSignetsScrollRoom(px);
   window.scrollTo(0, Math.max(0, window.scrollY + delta));
   html.style.overflowAnchor = prevHtml;
   host.style.overflowAnchor = prevHost;

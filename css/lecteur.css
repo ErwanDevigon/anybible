@@ -735,13 +735,140 @@ body.lecteur-page[data-book] > .site-header {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   text-decoration: none;
-  color: var(--text-faint);
+  color: var(--text-soft);
 }
 
 .ui-lang-contact a:hover,
 .ui-lang-contact a:focus-visible {
   color: var(--text);
   background: var(--bg-soft);
+}
+
+body.signets-page {
+  --edition-col: min(
+    calc(100vw - 2 * var(--space-5)),
+    calc(var(--measure) + 2.1rem + 2 * var(--space-5))
+  );
+}
+
+body.signets-page .site-main {
+  width: 100%;
+  max-width: none;
+  padding-inline: var(--space-5);
+}
+
+.signets-panel {
+  position: relative;
+  width: var(--edition-col);
+  margin-inline: auto;
+}
+
+body.signets-page.is-reading .signets-panel {
+  margin-left: var(--space-5);
+  margin-right: auto;
+}
+
+body.signets-page .signets-cards .parallel-card {
+  width: min(
+    var(--edition-col),
+    calc(100vw - var(--edition-col) - 4 * var(--space-5))
+  );
+  min-width: 16rem;
+  flex-basis: auto;
+}
+
+.signets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.signets-item {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.signets-item.is-open {
+  border-color: var(--accent);
+}
+
+.signets-ref {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--accent);
+}
+
+.signets-note {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.signets-empty {
+  margin: var(--space-6) 0 0;
+  text-align: center;
+  color: var(--text-mute);
+  font-family: var(--font-ui);
+}
+
+.signets-cards .signets-card-note {
+  min-height: 2.6rem;
+  margin: 0 0 var(--space-2);
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.signets-cards .bookmark-note-remove {
+  display: block;
+  margin: 0 0 var(--space-3);
+}
+
+@media (max-width: 720px) {
+  body.signets-page .site-main {
+    padding-inline: 0;
+  }
+
+  .signets-panel,
+  .signets-list {
+    width: 100%;
+  }
+
+  body.signets-page.is-reading .signets-panel {
+    margin-left: 0;
+  }
+
+  /* Cards are absolutely positioned, so panel padding would not move them. */
+  body.signets-page.is-reading .signets-cards {
+    top: 1.2rem;
+  }
+
+  body.signets-page .signets-cards .signets-card-note {
+    margin-top: 0.7rem;
+  }
+
+  body.signets-page .signets-cards .parallel-card {
+    width: var(--edition-col);
+    min-width: var(--edition-col);
+    flex-basis: var(--edition-col);
+  }
+
+  .signets-item {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
 }
 
 .contact-mail {
@@ -1699,6 +1826,11 @@ body.lecteur-page[data-book] .edition-pane.is-current {
   outline: none;
 }
 
+.bookmark-note-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .bookmark-note-remove {
   border: 0;
   padding: 0;
@@ -2077,14 +2209,32 @@ body.is-narrow.is-swiping .chapter-memo-track {
     touch-action: pan-y;
   }
 
+  body.is-narrow.signets-page > .site-main {
+    overflow: hidden;
+    width: 100%;
+    max-width: 100%;
+    transform: none;
+    will-change: auto;
+    touch-action: pan-y;
+    overscroll-behavior-x: none;
+  }
+
+  body.is-narrow.signets-page > .site-main > .signets-panel {
+    transform: translate3d(var(--swipe-x), 0, 0);
+    will-change: transform;
+    touch-action: pan-y;
+  }
+
   body.is-narrow.is-swipe-snap > .edition-pane.is-current > .site-main,
-  body.is-narrow.messe-page.is-swipe-snap > .site-main > .messe-panel {
+  body.is-narrow.messe-page.is-swipe-snap > .site-main > .messe-panel,
+  body.is-narrow.signets-page.is-swipe-snap > .site-main > .signets-panel {
     transition: transform var(--swipe-snap-dur, 280ms) var(--swipe-snap-ease, ease),
       opacity var(--swipe-snap-dur, 280ms) var(--swipe-snap-ease, ease);
   }
 
   body.is-narrow.is-swipe-commit > .edition-pane.is-current > .site-main,
-  body.is-narrow.messe-page.is-swipe-commit > .site-main > .messe-panel {
+  body.is-narrow.messe-page.is-swipe-commit > .site-main > .messe-panel,
+  body.is-narrow.signets-page.is-swipe-commit > .site-main > .signets-panel {
     transition: transform var(--swipe-commit-dur, 220ms) var(--swipe-commit-ease, ease),
       opacity var(--swipe-commit-dur, 220ms) var(--swipe-commit-ease, ease);
   }

@@ -9,7 +9,7 @@ import { closeOpenCitations, stageMinSwipe } from "./parallels.js";
 import { commitSwipe } from "./gestures.js";
 
 const KEY = "lsb-bookmarks";
-const NOTE_MAX = 2000;
+export const NOTE_MAX = 2000;
 
 /** @type {Record<string, { note: string }>} */
 let cache = null;
@@ -44,6 +44,39 @@ function writeAll() {
   } catch {
     /* quota or private mode */
   }
+}
+
+/** Save the note of an existing bookmark. */
+export function saveBookmarkNote(key, note) {
+  const all = readAll();
+  if (!all[key]) return false;
+  all[key].note = String(note || "").slice(0, NOTE_MAX);
+  writeAll();
+  return true;
+}
+
+/** Delete one saved bookmark. */
+export function removeBookmark(key) {
+  const all = readAll();
+  if (!all[key]) return false;
+  delete all[key];
+  writeAll();
+  return true;
+}
+
+/** Saved bookmarks, parsed. Invalid keys are dropped. */
+export function listBookmarks() {
+  const all = readAll();
+  const out = [];
+  for (const key of Object.keys(all)) {
+    const span = parseKey(key);
+    if (!span) continue;
+    out.push({
+      ...span,
+      note: String(all[key]?.note || ""),
+    });
+  }
+  return out;
 }
 
 function verseHost(verse) {

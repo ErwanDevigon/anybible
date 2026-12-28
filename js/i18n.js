@@ -38,6 +38,7 @@ const STR = {
     bookmarkRemove: "Retirer le signet",
     bookmarkAdd: "Ajouter un signet",
     bookmarks: "Signets",
+    bookmarksEmpty: "Aucun signet pour le moment.",
   },
   en: {
     mass: "Mass of the day",
@@ -74,6 +75,7 @@ const STR = {
     bookmarkRemove: "Remove bookmark",
     bookmarkAdd: "Add bookmark",
     bookmarks: "Bookmarks",
+    bookmarksEmpty: "No bookmarks yet.",
   },
   de: {
     mass: "Messe des Tages",
@@ -110,6 +112,7 @@ const STR = {
     bookmarkRemove: "Lesezeichen entfernen",
     bookmarkAdd: "Lesezeichen hinzufügen",
     bookmarks: "Lesezeichen",
+    bookmarksEmpty: "Noch keine Lesezeichen.",
   },
   es: {
     mass: "Misa del día",
@@ -146,6 +149,7 @@ const STR = {
     bookmarkRemove: "Quitar el marcador",
     bookmarkAdd: "Añadir marcador",
     bookmarks: "Marcadores",
+    bookmarksEmpty: "Aún no hay marcadores.",
   },
   it: {
     mass: "Messa del giorno",
@@ -182,6 +186,7 @@ const STR = {
     bookmarkRemove: "Togliere il segnalibro",
     bookmarkAdd: "Aggiungi segnalibro",
     bookmarks: "Segnalibri",
+    bookmarksEmpty: "Nessun segnalibro per ora.",
   },
   pt: {
     mass: "Missa do dia",
@@ -218,6 +223,7 @@ const STR = {
     bookmarkRemove: "Remover o marcador",
     bookmarkAdd: "Adicionar marcador",
     bookmarks: "Marcadores",
+    bookmarksEmpty: "Ainda não há marcadores.",
   },
   nl: {
     mass: "Mis van de dag",
@@ -254,6 +260,7 @@ const STR = {
     bookmarkRemove: "Bladwijzer verwijderen",
     bookmarkAdd: "Bladwijzer toevoegen",
     bookmarks: "Bladwijzers",
+    bookmarksEmpty: "Nog geen bladwijzers.",
   },
   sv: {
     mass: "Dagens mässa",
@@ -290,6 +297,7 @@ const STR = {
     bookmarkRemove: "Ta bort bokmärket",
     bookmarkAdd: "Lägg till bokmärke",
     bookmarks: "Bokmärken",
+    bookmarksEmpty: "Inga bokmärken ännu.",
   },
   no: {
     mass: "Dagens messe",
@@ -326,6 +334,7 @@ const STR = {
     bookmarkRemove: "Fjern bokmerket",
     bookmarkAdd: "Legg til bokmerke",
     bookmarks: "Bokmerker",
+    bookmarksEmpty: "Ingen bokmerker ennå.",
   },
   fi: {
     mass: "Päivän messu",
@@ -362,6 +371,7 @@ const STR = {
     bookmarkRemove: "Poista kirjanmerkki",
     bookmarkAdd: "Lisää kirjanmerkki",
     bookmarks: "Kirjanmerkit",
+    bookmarksEmpty: "Ei vielä kirjanmerkkejä.",
   },
   hu: {
     mass: "A nap miséje",
@@ -398,6 +408,7 @@ const STR = {
     bookmarkRemove: "Könyvjelző eltávolítása",
     bookmarkAdd: "Könyvjelző hozzáadása",
     bookmarks: "Könyvjelzők",
+    bookmarksEmpty: "Még nincsenek könyvjelzők.",
   },
   cs: {
     mass: "Mše dne",
@@ -434,6 +445,7 @@ const STR = {
     bookmarkRemove: "Odebrat záložku",
     bookmarkAdd: "Přidat záložku",
     bookmarks: "Záložky",
+    bookmarksEmpty: "Zatím žádné záložky.",
   },
   sr: {
     mass: "Misa dana",
@@ -470,6 +482,7 @@ const STR = {
     bookmarkRemove: "Ukloniti obeleživač",
     bookmarkAdd: "Dodaj obeleživač",
     bookmarks: "Obeleživači",
+    bookmarksEmpty: "Još nema obeleživača.",
   },
   ru: {
     mass: "Месса дня",
@@ -506,6 +519,7 @@ const STR = {
     bookmarkRemove: "Убрать закладку",
     bookmarkAdd: "Добавить закладку",
     bookmarks: "Закладки",
+    bookmarksEmpty: "Закладок пока нет.",
   },
   el: {
     mass: "Λειτουργία της ημέρας",
@@ -542,6 +556,7 @@ const STR = {
     bookmarkRemove: "Αφαίρεση σελιδοδείκτη",
     bookmarkAdd: "Προσθήκη σελιδοδείκτη",
     bookmarks: "Σελιδοδείκτες",
+    bookmarksEmpty: "Δεν υπάρχουν ακόμη σελιδοδείκτες.",
   },
   la: {
     mass: "Missa diei",
@@ -578,6 +593,7 @@ const STR = {
     bookmarkRemove: "Signaculum removere",
     bookmarkAdd: "Signaculum addere",
     bookmarks: "Signacula",
+    bookmarksEmpty: "Nulla signacula adhuc.",
   },
   he: {
     mass: "מיסת היום",
@@ -614,6 +630,7 @@ const STR = {
     bookmarkRemove: "הסרת הסימנייה",
     bookmarkAdd: "הוספת סימנייה",
     bookmarks: "סימניות",
+    bookmarksEmpty: "אין עדיין סימניות.",
   },
   ar: {
     mass: "قداس اليوم",
@@ -650,6 +667,7 @@ const STR = {
     bookmarkRemove: "إزالة العلامة",
     bookmarkAdd: "إضافة علامة",
     bookmarks: "علامات",
+    bookmarksEmpty: "لا علامات بعد.",
   },
   zh: {
     mass: "本日弥撒",
@@ -686,6 +704,7 @@ const STR = {
     bookmarkRemove: "移除书签",
     bookmarkAdd: "添加书签",
     bookmarks: "书签",
+    bookmarksEmpty: "还没有书签。",
   },
   ja: {
     mass: "本日のミサ",
@@ -722,6 +741,7 @@ const STR = {
     bookmarkRemove: "しおりを外す",
     bookmarkAdd: "しおりを追加",
     bookmarks: "しおり",
+    bookmarksEmpty: "しおりはまだありません。",
   },
   tl: {
     mass: "Misa ng araw",
@@ -758,6 +778,7 @@ const STR = {
     bookmarkRemove: "Alisin ang bookmark",
     bookmarkAdd: "Magdagdag ng bookmark",
     bookmarks: "Mga bookmark",
+    bookmarksEmpty: "Wala pang bookmark.",
   },
 };
 
@@ -1625,10 +1646,14 @@ function openUiLangMenu(anchor) {
   menu.append(colors);
   const foot = document.createElement("li");
   foot.className = "ui-lang-contact";
+  const root = /\/lire(\/|$)/.test(location.pathname) ? "../" : "";
+  const marks = document.createElement("a");
+  marks.href = root + "signets.html";
+  marks.textContent = t("bookmarks");
   const contact = document.createElement("a");
-  contact.href = (/\/lire(\/|$)/.test(location.pathname) ? "../" : "") + "contact.html";
+  contact.href = root + "contact.html";
   contact.textContent = t("contact");
-  foot.append(contact);
+  foot.append(marks, contact);
   menu.append(foot);
   document.body.append(menu);
   const syncSticky = () => {

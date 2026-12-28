@@ -78,7 +78,7 @@ function syncEditionColWidth(narrow) {
  *  cannot steal horizontal pans from --swipe-x. */
 function lockSwipeClipScroll() {
   const nodes = document.querySelectorAll(
-    "body.is-narrow > .edition-pane.is-current, body.is-narrow.messe-page > .site-main"
+    "body.is-narrow > .edition-pane.is-current, body.is-narrow.messe-page > .site-main, body.is-narrow.signets-page > .site-main"
   );
   nodes.forEach((el) => {
     if (el.dataset.swipeClipLock) return;
@@ -151,6 +151,11 @@ function narrowPanNodes() {
   if (document.body.classList.contains("messe-page")) {
     return document.querySelectorAll(
       "body.is-narrow.messe-page > .site-main > .messe-panel"
+    );
+  }
+  if (document.body.classList.contains("signets-page")) {
+    return document.querySelectorAll(
+      "body.is-narrow.signets-page > .site-main > .signets-panel"
     );
   }
   return document.querySelectorAll(
@@ -636,6 +641,11 @@ export function bindGrabPan(root = document.body) {
           "body.is-narrow.messe-page > .site-main > .messe-panel"
         );
       }
+      if (document.body.classList.contains("signets-page")) {
+        return document.querySelectorAll(
+          "body.is-narrow.signets-page > .site-main > .signets-panel"
+        );
+      }
       return document.querySelectorAll(
         "body.is-narrow > .edition-pane.is-current > .site-main"
       );
@@ -992,6 +1002,7 @@ export function bindGrabPan(root = document.body) {
   }
 
   function onWheel(e) {
+    if (signetsListIdle()) return;
     if (sess || e.ctrlKey || e.metaKey) return;
     if (document.querySelector(".edition-menu, .parallels-menu, .volume-menu, .qumran-menu, .ui-lang-menu")) {
       return;
@@ -1064,6 +1075,7 @@ export function bindGrabPan(root = document.body) {
   }
 
   function onKey(e) {
+    if (signetsListIdle()) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (sess) return;
@@ -1154,7 +1166,15 @@ export function bindGrabPan(root = document.body) {
     window.removeEventListener("pointercancel", onUp);
   }
 
+  function signetsListIdle() {
+    return (
+      document.body.classList.contains("signets-page") &&
+      !document.body.classList.contains("is-reading")
+    );
+  }
+
   function onDown(e) {
+    if (signetsListIdle()) return;
     if (e.pointerType === "mouse" && e.button !== 1) return;
     if (sess) return;
     const downEl = eventEl(e);

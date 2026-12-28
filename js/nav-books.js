@@ -121,12 +121,12 @@ export function mountTestamentInline(versionId, current, onPick) {
   const nav = document.createElement("nav");
   nav.className = "testament-inline";
   nav.setAttribute("aria-label", "Testaments");
-  for (const key of ["at", "nt"]) {
+  for (const key of ["at", "nt", "signets"]) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "testament-link";
     btn.dataset.testament = key;
-    btn.textContent = key === "at" ? v.at : v.nt;
+    btn.textContent = key === "at" ? v.at : key === "nt" ? v.nt : t("bookmarks");
     if (key === current) {
       btn.setAttribute("aria-current", "page");
       btn.classList.add("is-current");
@@ -138,6 +138,184 @@ export function mountTestamentInline(versionId, current, onPick) {
     nav.append(btn);
   }
   return nav;
+}
+
+export function homeHref() {
+  return (/\/lire(\/|$)/.test(location.pathname) ? "../" : "") + "index.html";
+}
+
+export function signetsHref() {
+  return (/\/lire(\/|$)/.test(location.pathname) ? "../" : "") + "signets.html";
+}
+
+const HOME_SWIPE_DIST = 64;
+const HOME_FLICK_MIN = 36;
+const HOME_FLICK_V = 0.38;
+const HOME_WHEEL_DIST = 80;
+const HOME_AXIS_SLOP = 12;
+const HOME_AXIS_BIAS = 1.45;
+
+/** Same swipe, arrows, and wheel as Ancien / Nouveau, across Signets. */
+export function bindHomeSwipe({ stage, position, stops, onStep, ignore }) {
+  let sess = null;
+  let blockClick = false;
+  /** @type {"x"|"y"|null} */
+  let wheelAxis = null;
+  let wheelAcc = 0;
+  let wheelLock = false;
+  let wheelTimer = 0;
+
+  function blocked() {
+    if (ignore?.()) return true;
+    return !!document.querySelector(".edition-menu, .ui-lang-menu");
+  }
+
+  function chromeTarget(el) {
+    return !!el?.closest?.(
+      ".site-header, .active-edition-bar, .ui-gear, .ui-lang-menu, .edition-menu, input, textarea, select"
+    );
+  }
+
+  function setDrag(px) {
+    if (!stage) return;
+    stage.style.transform = px ? `translate3d(${px}px,0,0)` : "";
+  }
+
+  function atEdge(dx) {
+    const order = stops();
+    const i = order.indexOf(position());
+    return (dx > 0 && i <= 0) || (dx < 0 && i >= order.length - 1);
+  }
+
+  function step(dir) {
+    const order = stops();
+    const next = order[order.indexOf(position()) + dir];
+    if (next) onStep(next);
+  }
+
+  function onDown(e) {
+    if (e.pointerType === "mouse") return;
+    if (sess || blocked()) return;
+    const el = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (chromeTarget(el)) return;
+    sess = {
+      id: e.pointerId,
+      x0: e.clientX,
+      y0: e.clientY,
+      x: e.clientX,
+      t0: performance.now(),
+      axis: null,
+    };
+  }
+
+  function onMove(e) {
+    if (!sess || e.pointerId !== sess.id) return;
+    const dx = e.clientX - sess.x0;
+    const dy = e.clientY - sess.y0;
+    if (!sess.axis) {
+      if (Math.abs(dx) < HOME_AXIS_SLOP && Math.abs(dy) < HOME_AXIS_SLOP) return;
+      if (Math.abs(dy) > HOME_AXIS_SLOP && Math.abs(dy) > Math.abs(dx) * HOME_AXIS_BIAS) {
+        sess = null;
+        setDrag(0);
+        return;
+      }
+      if (Math.abs(dx) > HOME_AXIS_SLOP && Math.abs(dx) > Math.abs(dy) * HOME_AXIS_BIAS) {
+        sess.axis = "x";
+      } else {
+        return;
+      }
+    }
+    if (sess.axis !== "x") return;
+    if (e.cancelable) e.preventDefault();
+    sess.x = e.clientX;
+    setDrag(atEdge(dx) ? dx * 0.28 : dx);
+  }
+
+  function onUp(e) {
+    if (!sess || e.pointerId !== sess.id) return;
+    const dx = (sess.axis === "x" ? sess.x : e.clientX) - sess.x0;
+    const dt = Math.max(1, performance.now() - sess.t0);
+    const axis = sess.axis;
+    sess = null;
+    setDrag(0);
+    if (axis !== "x" || blocked()) return;
+    blockClick = true;
+    window.setTimeout(() => {
+      blockClick = false;
+    }, 0);
+    const flick = Math.abs(dx) >= HOME_FLICK_MIN && Math.abs(dx) / dt >= HOME_FLICK_V;
+    if (Math.abs(dx) < HOME_SWIPE_DIST && !flick) return;
+    step(dx < 0 ? 1 : -1);
+  }
+
+  function onClickCapture(e) {
+    if (!blockClick) return;
+    e.preventDefault();
+    e.stopPropagation();
+    blockClick = false;
+  }
+
+  function onKey(e) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (e.altKey || e.ctrlKey || e.metaKey || blocked()) return;
+    const target = e.target;
+    if (
+      target instanceof Element &&
+      target.closest("input, textarea, select, option, [contenteditable='true']")
+    ) {
+      return;
+    }
+    e.preventDefault();
+    step(e.key === "ArrowLeft" ? -1 : 1);
+  }
+
+  function wheelPixels(e) {
+    let dx = e.deltaX;
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) {
+      dx *= 32;
+      dy *= 32;
+    } else if (e.deltaMode === 2) {
+      dx *= window.innerWidth;
+      dy *= window.innerHeight;
+    }
+    if (e.shiftKey && dx === 0) {
+      dx = dy;
+      dy = 0;
+    }
+    return { dx, dy };
+  }
+
+  function onWheel(e) {
+    if (e.ctrlKey || e.metaKey || blocked()) return;
+    const { dx, dy } = wheelPixels(e);
+    if (!wheelAxis) {
+      if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      wheelAxis = Math.abs(dx) > Math.abs(dy) * 1.15 ? "x" : "y";
+    }
+    window.clearTimeout(wheelTimer);
+    wheelTimer = window.setTimeout(() => {
+      wheelAxis = null;
+      wheelAcc = 0;
+      wheelLock = false;
+    }, 160);
+    if (wheelAxis !== "x" || !dx) return;
+    e.preventDefault();
+    if (wheelLock) return;
+    wheelAcc += dx;
+    if (Math.abs(wheelAcc) < HOME_WHEEL_DIST) return;
+    wheelLock = true;
+    step(wheelAcc > 0 ? 1 : -1);
+    wheelAcc = 0;
+  }
+
+  document.body.addEventListener("pointerdown", onDown);
+  window.addEventListener("pointermove", onMove, { passive: false });
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
+  document.addEventListener("click", onClickCapture, true);
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("wheel", onWheel, { passive: false });
 }
 
 export function mountTestamentBar(versionId, current, onPick) {
