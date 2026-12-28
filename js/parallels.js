@@ -436,6 +436,12 @@ function rangeEls(root, span, col) {
 }
 
 let chromeTopCache = null;
+/** Screen Y on the device-pixel grid. Integer CSS pixels hop on dpr 1.5. */
+function snapScreenY(screenY) {
+  const q = 1 / (window.devicePixelRatio || 1);
+  return Math.round(screenY / q) * q;
+}
+
 function chromeTop() {
   if (chromeTopCache != null) return chromeTopCache;
   const candidates = [
@@ -1055,8 +1061,8 @@ function visibleFrameTop(root, first) {
 
 /** Sticky under the chrome, but never above verse 1 nor below the last verse. */
 function bubbleTop(y1, yLast) {
-  const pin = Math.round(chromeTop() + 6);
-  return Math.round(Math.min(Math.max(y1, pin), yLast));
+  const pin = snapScreenY(chromeTop() + 6);
+  return snapScreenY(Math.min(Math.max(y1, pin), yLast));
 }
 
 function showMemo(memo, home, left, top) {
@@ -1115,7 +1121,7 @@ function placeFrameMemo(memo, home, first, last, head, shield) {
   }
   const top = bubbleTop(visibleFrameTop(home, first), verseLineTop(last));
   showMemo(memo, home, edge, top);
-  const pin = Math.round(chromeTop() + 6);
+  const pin = snapScreenY(chromeTop() + 6);
   const pinned = Math.abs(top - pin) < 1.5;
   const stick = chromeTop();
   if (head) {
@@ -1633,7 +1639,7 @@ function placeChapterMemos(opts = {}) {
   const sy = window.scrollY;
   const sx = window.scrollX;
   const vw = window.innerWidth;
-  const pin = Math.round(chromeTop() + 6);
+  const pin = snapScreenY(chromeTop() + 6);
 
   for (const job of jobs) {
     const { host, memo, track } = job;
@@ -1693,7 +1699,8 @@ function placeChapterMemos(opts = {}) {
     const b = numN.getBoundingClientRect();
     if (b.width <= 0) continue;
     const anchor = frameAnchor(host, first);
-    const y1 = Math.round(anchor.top + sy);
+    // Document Y whose screen position sits on a device pixel.
+    const y1 = snapScreenY(anchor.top) + sy;
     const yN = Math.round(b.top + sy);
     const bottom = Math.round(last.getBoundingClientRect().bottom + sy);
     const headLines = measureVerseLines(first);
@@ -2500,50 +2507,61 @@ function bindGlobal() {
   placeChapterMemos();
   scheduleMemos();
 
-  let maskPinRaf = 0;
+  let maskPinBusy = false;
+  let maskPinAgain = false;
   let maskPinTarget = null;
+  const runMaskPin = () => {
+    if (document.body.classList.contains("is-swiping")) {
+      maskPinTarget = null;
+      return;
+    }
+    const el = maskPinTarget;
+    maskPinTarget = null;
+    if (!el?.isConnected) return;
+    const host =
+      el._cite ||
+      el.closest(".reading-row")?._cite ||
+      el.closest(".chapter-pair")?._cite;
+    if (host) {
+      host.syncRails({ geomOnly: true });
+      host.root
+        .querySelectorAll(":scope > .parallel-cards > .parallel-card")
+        .forEach((card) => card._cite?.syncRails?.({ geomOnly: true }));
+    }
+    // The dilatating frame, plus every frame at or below it. Frames under
+    // a growing card move; their bubbles must be remeasured with them.
+    const origin = el.getBoundingClientRect();
+    const hosts = [];
+    document
+      .querySelectorAll(".reading-card, .parallel-card, .chapter-pair")
+      .forEach((host) => {
+        const box = host.getBoundingClientRect();
+        if (box.height < 1) return;
+        if (host === el || el.contains(host) || box.top >= origin.top - 8) {
+          hosts.push(host);
+        }
+      });
+    if (hosts.length) flushMemos(hosts);
+  };
   document.addEventListener("lsb:maskpin", (e) => {
     const start = e.target.closest?.(
       ".parallel-card, .reading-card, .reading-row, .chapter-pair"
     );
     if (start) maskPinTarget = start;
-    // One coalesced frame — expand/collapse used to flush ALL chapter memos
-    // every tick (~50–60ms × N on Android).
-    if (maskPinRaf) return;
-    maskPinRaf = requestAnimationFrame(() => {
-      maskPinRaf = 0;
-      if (document.body.classList.contains("is-swiping")) {
-        maskPinTarget = null;
-        return;
-      }
-      const el = maskPinTarget;
-      maskPinTarget = null;
-      if (!el?.isConnected) return;
-      const host =
-        el._cite ||
-        el.closest(".reading-row")?._cite ||
-        el.closest(".chapter-pair")?._cite;
-      if (host) {
-        host.syncRails({ geomOnly: true });
-        host.root
-          .querySelectorAll(":scope > .parallel-cards > .parallel-card")
-          .forEach((card) => card._cite?.syncRails?.({ geomOnly: true }));
-      }
-      // The dilatating frame, plus every frame at or below it. Frames under
-      // a growing card move; their bubbles must be remeasured with them.
-      const origin = el.getBoundingClientRect();
-      const hosts = [];
-      document
-        .querySelectorAll(".reading-card, .parallel-card, .chapter-pair")
-        .forEach((host) => {
-          const box = host.getBoundingClientRect();
-          if (box.height < 1) return;
-          if (host === el || el.contains(host) || box.top >= origin.top - 8) {
-            hosts.push(host);
-          }
-        });
-      if (hosts.length) flushMemos(hosts);
-    });
+    // Same frame as the pin. A deferred frame leaves the bubble on the
+    // previous clip edge. The host set stays limited: flushing every
+    // chapter memo on each tick was the Android cost.
+    if (maskPinBusy) {
+      maskPinAgain = true;
+      return;
+    }
+    maskPinBusy = true;
+    runMaskPin();
+    maskPinBusy = false;
+    if (maskPinAgain) {
+      maskPinAgain = false;
+      runMaskPin();
+    }
   });
 }
 

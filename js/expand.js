@@ -481,7 +481,8 @@ export class MaskDilatation {
   _pinExcerpt(targetTop) {
     if (!this.excerpt || targetTop == null) return;
     const err = this.excerpt.getBoundingClientRect().top - targetTop;
-    if (Math.abs(err) < 0.5) return;
+    // Half a device pixel. A flat 0.5 CSS px ignores a full hop on dpr 2.
+    if (Math.abs(err) < deviceStep() / 2) return;
     this._nudge(snapDevice(err));
   }
 
@@ -1006,7 +1007,7 @@ export class MaskDilatation {
       if (restorePage) window.scrollTo(0, toY);
       else if (!this.lockPage && this.excerpt) {
         const err = this.excerpt.getBoundingClientRect().top - excerptTop;
-        if (Math.abs(err) >= 1) this._nudge(snapDevice(err));
+        if (Math.abs(err) >= deviceStep() / 2) this._nudge(snapDevice(err));
       }
       this._clearFracPin();
       this._releaseHeadroom();
