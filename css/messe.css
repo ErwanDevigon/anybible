@@ -7,6 +7,43 @@ body.messe-page {
   padding-top: var(--space-5);
 }
 
+/* Date navigation sits in the header center, where « La Bible » used to be. */
+body.messe-page .site-header > .messe-date-slot {
+  grid-column: 2;
+  justify-self: center;
+  align-self: center;
+  min-width: 0;
+}
+
+body.messe-page .site-header > .messe-date-slot .messe-date-nav {
+  height: var(--edition-bar-h);
+}
+
+@media (min-width: 721px) {
+  body.messe-page .active-edition-bar:not(.is-compared) .edition-name-cluster {
+    grid-column: 2;
+    justify-self: center;
+  }
+
+  body.messe-page .active-edition-bar:not(.is-compared) .edition-bar-spacer {
+    grid-column: 3;
+  }
+
+  /* The date left this row for the header. Keep the suggestions control. */
+  body.messe-page .active-edition-bar.is-compared > .messe-compare-date {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  body.messe-page .active-edition-bar.is-compared > .messe-compare-date .parallels-toggle {
+    top: 0;
+    bottom: auto;
+    height: var(--edition-bar-h);
+  }
+}
+
 .active-edition-bar .edition-name-btn {
   width: auto;
   min-width: 0;

@@ -529,7 +529,8 @@ function mountComparedEditionBar(pool, order, opts) {
 
   const header = document.querySelector(".site-header");
   const center = header?.querySelector(".header-center");
-  if (center && header) {
+  // Messe keeps the header center for the date. « La Bible » duplicates the brand link.
+  if (center && header && !document.body.classList.contains("messe-page")) {
     const bible = document.createElement("a");
     bible.className = "nav-center";
     bible.href = "index.html";

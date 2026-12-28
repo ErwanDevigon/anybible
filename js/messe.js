@@ -33,47 +33,31 @@ const CHROME_OPTS = {
   columns: true,
 };
 
-function chromeOpts(dateNav) {
-  // Narrow: date lives in the site-header; edition name stays in the bar.
-  // Wide: edition name lifts into the header; date stays in the bar center.
+function chromeOpts() {
+  // Date lives in the site-header. The edition name stays in the bar.
   return {
     ...CHROME_OPTS,
-    lift: !isNarrow(),
-    barCenter: dateNav,
+    lift: false,
   };
 }
 
-/** Park the mass date in the top header on narrow (even spacing, no clash with versions). */
+/** Park the mass date in the top header, in place of the redundant « La Bible » link. */
 function seatDateInHeader(dateNav) {
   const header = document.querySelector(".site-header");
   if (!header || !dateNav) return;
-  const narrow = isNarrow();
-  let home = dateNav._barHome;
-  if (!home) {
-    home = dateNav.parentElement;
-    dateNav._barHome = home;
+  let slot = header.querySelector(".messe-date-slot");
+  if (!slot) {
+    slot = document.createElement("div");
+    slot.className = "messe-date-slot header-center";
+    const old =
+      header.querySelector(".header-center") ||
+      header.querySelector(".nav-center");
+    if (old) old.replaceWith(slot);
+    else header.insertBefore(slot, header.querySelector(".nav-links"));
   }
-  if (narrow) {
-    let slot = header.querySelector(".messe-date-slot");
-    if (!slot) {
-      slot = document.createElement("div");
-      slot.className = "messe-date-slot header-center";
-      const old =
-        header.querySelector(".header-center") ||
-        header.querySelector(".nav-center");
-      if (old) old.replaceWith(slot);
-      else header.insertBefore(slot, header.querySelector(".nav-links"));
-    }
-    if (dateNav.parentElement !== slot) slot.appendChild(dateNav);
-    dateNav.classList.remove("edition-bar-center");
-    dateNav.classList.add("is-header-date");
-  } else {
-    dateNav.classList.remove("is-header-date");
-    dateNav.classList.add("edition-bar-center");
-    const slot = header.querySelector(".messe-date-slot");
-    if (home && dateNav.parentElement !== home) home.appendChild(dateNav);
-    slot?.remove();
-  }
+  if (dateNav.parentElement !== slot) slot.appendChild(dateNav);
+  dateNav.classList.remove("edition-bar-center");
+  dateNav.classList.add("is-header-date");
 }
 
 function dateStep(dir) {
@@ -118,9 +102,7 @@ async function init() {
   const available = await listVersionIds();
   const pool = available.length ? available : EDITION_STACK;
   const remountChrome = () => {
-    mountActiveEditionBar(pool, chromeOpts(dateNav));
-    // Remember bar home before seating into the header.
-    if (!dateNav._barHome) dateNav._barHome = dateNav.parentElement;
+    mountActiveEditionBar(pool, chromeOpts());
     seatDateInHeader(dateNav);
     // After moving the date into the header, re-pin --header-h so the
     // sticky edition bar sits flush (narrow header is 1.35rem, not 2.2rem).
@@ -750,7 +732,7 @@ async function init() {
     paint(currentDate);
   });
 
-  document.body.addEventListener("lsb:narrow", () => {
+  document.addEventListener("lsb:narrow", () => {
     remountChrome();
     renderNav(currentDate);
   });
