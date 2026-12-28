@@ -2016,9 +2016,8 @@ body.is-narrow.is-swiping .chapter-memo-track {
 
 @media (max-width: 720px) {
   /*
-   * Full-bleed column. Citation strokes sit just past the right edge;
-   * the chapter rail sits just past the left. A slight horizontal pan
-   * brings either into the slot (--swipe-x).
+   * Full-bleed column. Citation strokes sit just past the right edge.
+   * The chapter rail stays off the left edge until a slight right swipe.
    *
    * (scrollbar-gutter:auto for narrow lives in base.css next to stable.)
    */
@@ -2138,18 +2137,38 @@ body.is-narrow.is-swiping .chapter-memo-track {
     );
   }
 
-  /* Chapter rail: peek from the left when alone; sit in the inter-column
-   * gutter when comparing (--rail-left, class is-between).
+  /* Chapter rail: hideable overlay. A slight right swipe pulls it out.
    * transform, not left: changing left relayouts the reader every swipe frame. */
   body.lecteur-page[data-book] > .chapter-rail {
     left: 0;
     top: calc(var(--chrome-h) + var(--safe-top) + 3.35rem);
     transform: translate3d(calc(-1 * var(--rail-w) + var(--rail-x, 0px)), 0, 0);
+    transition: transform 180ms var(--ease);
+  }
+
+  body.is-rail-dragging.lecteur-page[data-book] > .chapter-rail {
+    transition: none;
   }
 
   body.lecteur-page[data-book] > .chapter-rail.is-between {
     left: 0;
     transform: translate3d(var(--rail-left, 0px), 0, 0);
+    transition: none;
+  }
+
+  body.lecteur-page[data-book] > .chapter-rail-edge {
+    position: fixed;
+    left: 0;
+    top: calc(var(--chrome-h) + var(--safe-top) + 3.35rem);
+    bottom: calc(var(--safe-bottom) + 0.4rem);
+    width: 1.6rem;
+    z-index: 46;
+    background: transparent;
+    touch-action: none;
+  }
+
+  body.lecteur-page[data-book] > .chapter-rail-edge[hidden] {
+    display: none;
   }
 
   /* Chapter bubble: keep side pad, more air top/bottom around the label.

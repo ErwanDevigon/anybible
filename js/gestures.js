@@ -7,6 +7,14 @@
  * A slight pan can leave a peek offset. Wheel stays free.
  */
 
+import {
+  closeChapterRailDock,
+  chapterRailDockActive,
+  chapterRailSolo,
+  pullChapterRail,
+  settleChapterRail,
+} from "./chapter-rail.js";
+
 const SLOP = 8;
 /** Touch needs a clearer horizontal intent than the 8px slop, or reading scrolls get stolen. */
 const TOUCH_AXIS_SLOP = 12;
@@ -27,9 +35,11 @@ const SNAP_FLICK_MIN_NARROW = 36;
 const PEEK_KEEP_PX = 28;
 /** Narrow: cards often overhang the slot by ~20–40px; 28px yanked those peeks home. */
 const PEEK_KEEP_PX_NARROW = 10;
+/** Compare: a longer right swipe leaves the rail pull and pans to the other column. */
+const RAIL_TAKEOVER_PX = 72;
 export const NARROW_MQ = "(max-width: 720px)";
 const IGNORE =
-  "input, textarea, select, option, button, a, .edition-name-bar, .active-edition-bar, .book-title-bar, .chapter-rail, .edition-menu, .parallels-menu, .volume-menu, .qumran-menu, .qumran-ms-btn, .ui-gear, .ui-lang-menu, .testament-bar, .site-header, .reader-chrome, .header-center, .header-books, .parallels-toggle, .parallels-toggle-btn, .edition-add-col, .edition-add-col-btn, .edition-remove-col, .edition-remove-col-btn, .parallel-rail, .parallel-stamp";
+  "input, textarea, select, option, button, a, .edition-name-bar, .active-edition-bar, .book-title-bar, .chapter-rail, .chapter-rail-edge, .edition-menu, .parallels-menu, .volume-menu, .qumran-menu, .qumran-ms-btn, .ui-gear, .ui-lang-menu, .testament-bar, .site-header, .reader-chrome, .header-center, .header-books, .parallels-toggle, .parallels-toggle-btn, .edition-add-col, .edition-add-col-btn, .edition-remove-col, .edition-remove-col-btn, .parallel-rail, .parallel-stamp";
 
 export function isNarrow() {
   return document.body.classList.contains("is-narrow");
@@ -283,6 +293,9 @@ export function bindGrabPan(root = document.body) {
   /** @type {"x"|"y"|null} */
   let wheelAxis = null;
   let wheelTimer = 0;
+  let railWheelPx = 0;
+  let railWheelPull = false;
+  let railWheelSkip = false;
 
   /** selectstart / pointer targets can be Text nodes — no .closest there. */
   function eventEl(e) {
@@ -400,9 +413,8 @@ export function bindGrabPan(root = document.body) {
   }
 
   /**
-   * Narrow chapter rail:
-   * - 1 edition: peek from the left with a small positive swipe.
-   * - compare: sit in the gap between cadres (no overlap with text).
+   * Narrow chapter rail: hideable overlay. A slight right swipe pulls it out.
+   * Compare columns still pan once that swipe continues past RAIL_TAKEOVER_PX.
    */
   /** Column edges measured at the last settle, with the swipe they belong to. */
   let railBoxes = [];
@@ -486,27 +498,11 @@ export function bindGrabPan(root = document.body) {
       return;
     }
     syncEditionColWidth(true);
-    const prevGap = document.body.style.getPropertyValue("--edition-gap");
     // Gap first: dropping compare must shrink --edition-step before the remeasure.
     syncCompareGap();
-    const g = measureGeom();
-    const gapChanged =
-      document.body.style.getPropertyValue("--edition-gap") !== prevGap;
-
-    if (g.count < 2) {
-      railBoxes = [];
-      rail?.classList.remove("is-between");
-      if (rail) {
-        const shift = Math.round(-g.railW + railPeekPx(px, g));
-        const t = `translate3d(${shift}px,0,0)`;
-        if (rail.style.transform !== t) rail.style.transform = t;
-      }
-      return;
-    }
-
-    // Rect reads after any style write. Always next frame.
-    requestAnimationFrame(() => placeRailBetween(rail, g.railW));
-    void gapChanged;
+    measureGeom();
+    railBoxes = [];
+    rail?.classList.remove("is-between");
   }
 
   /** Narrow bubbles sit on body, so they do not ride the stage transform. */
@@ -554,29 +550,17 @@ export function bindGrabPan(root = document.body) {
     memoTracks = null;
   }
 
-  /** Single-edition peek: positive swipe reveals the left rail, capped at its width. */
-  function railPeekPx(px, g) {
-    if (px > 0 && px < g.step * 0.45) return Math.min(px, g.railW);
-    return 0;
-  }
-
   /**
    * Live rail follow. Cached geom only — no measure, no compare placement.
    * The chapter rail is position:fixed, so it does not ride the stage transform.
    */
+  function soloChapterRail() {
+    return chapterRailSolo();
+  }
+
   function writeRailPeek(px) {
     if (!isNarrow()) return;
-    const count = readEditionCount();
-    if (count >= 2) {
-      writeRailBetween(px);
-      return;
-    }
-    if (!geom.ok || geom.count !== count) return;
-    const rail = document.querySelector("body.lecteur-page[data-book] > .chapter-rail");
-    if (!rail) return;
-    const shift = Math.round(-geom.railW + railPeekPx(px, geom));
-    const t = `translate3d(${shift}px,0,0)`;
-    if (rail.style.transform !== t) rail.style.transform = t;
+    void px;
   }
 
   /** Current translate X. Inline style is the snap target; computed style is the painted offset. */
@@ -736,6 +720,14 @@ export function bindGrabPan(root = document.body) {
    * No --swipe-x, no getComputedStyle, no memos.
    */
   function setXLive(px) {
+    if (
+      isNarrow() &&
+      chapterRailSolo() &&
+      px > 0 &&
+      document.body.matches(".lecteur-page[data-book]")
+    ) {
+      px = 0;
+    }
     ensureLiveTargets();
     livePx = px;
     if (liveRaf) return;
@@ -1013,6 +1005,14 @@ export function bindGrabPan(root = document.body) {
     window.clearTimeout(wheelTimer);
     wheelTimer = window.setTimeout(() => {
       wheelAxis = null;
+      railWheelSkip = false;
+      if (railWheelPull) {
+        const pullDx = railWheelPx;
+        railWheelPull = false;
+        railWheelPx = 0;
+        settleChapterRail(pullDx, 0);
+        return;
+      }
       const x = liveTargets ? livePx : readX(root);
       handoffLiveToCss(x);
       settleChrome(x);
@@ -1021,6 +1021,43 @@ export function bindGrabPan(root = document.body) {
     e.preventDefault();
     // During a wheel burst, --swipe-x may lag; advance from livePx when active.
     const base = liveTargets ? livePx : readX(root);
+    const goingRight = dx < 0;
+    const railOpen = document.body.classList.contains("is-rail-open");
+    const atRest = base > -2 && base < 2;
+    if (
+      isNarrow() &&
+      chapterRailDockActive() &&
+      !railWheelSkip &&
+      (railWheelPull || (atRest && goingRight && !railOpen))
+    ) {
+      railWheelPull = true;
+      railWheelPx = Math.max(0, railWheelPx - dx);
+      if (!chapterRailSolo() && railWheelPx > RAIL_TAKEOVER_PX) {
+        const pan = railWheelPx;
+        railWheelPull = false;
+        railWheelPx = 0;
+        railWheelSkip = true;
+        closeChapterRailDock();
+        root.classList.add("is-swiping");
+        armMemoFollow(base);
+        ensureLiveTargets();
+        root.dataset.swipeBase = String(base + pan);
+        setXLive(base + pan);
+        return;
+      }
+      pullChapterRail(railWheelPx);
+      return;
+    }
+    if (
+      isNarrow() &&
+      chapterRailDockActive() &&
+      chapterRailSolo() &&
+      atRest &&
+      goingRight
+    ) {
+      return;
+    }
+    if (isNarrow() && chapterRailDockActive()) closeChapterRailDock();
     const next = base - dx;
     root.dataset.swipeBase = String(next);
     setXLive(next);
@@ -1205,7 +1242,28 @@ export function bindGrabPan(root = document.body) {
       }
       sess.dragging = true;
       clearSnapClass();
+      const startDx = e.clientX - sess.x0;
+      if (
+        isNarrow() &&
+        chapterRailDockActive() &&
+        sess.xBase > -2 &&
+        startDx > 0
+      ) {
+        sess.railPull = true;
+        pullChapterRail(startDx);
+        try {
+          root.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        e.preventDefault();
+        pushSample(sess, e.clientX);
+        sess.xLast = e.clientX;
+        sess.tLast = performance.now();
+        return;
+      }
       root.classList.add("is-swiping");
+      closeChapterRailDock();
       armMemoFollow(sess.xBase);
       // Cache pan nodes once; live frames only touch style.transform.
       ensureLiveTargets();
@@ -1221,6 +1279,20 @@ export function bindGrabPan(root = document.body) {
     pushSample(sess, e.clientX);
     sess.xLast = e.clientX;
     sess.tLast = performance.now();
+    if (sess.railPull) {
+      const pullDx = e.clientX - sess.x0;
+      if (!chapterRailSolo() && pullDx > RAIL_TAKEOVER_PX) {
+        sess.railPull = false;
+        closeChapterRailDock();
+        root.classList.add("is-swiping");
+        armMemoFollow(sess.xBase);
+        ensureLiveTargets();
+        setXLive(sess.xBase + pullDx);
+      } else {
+        pullChapterRail(Math.max(0, pullDx));
+      }
+      return;
+    }
     if (sess.axis === "y") {
       window.scrollTo(0, sess.scrollY0 - dy);
     } else {
@@ -1233,6 +1305,18 @@ export function bindGrabPan(root = document.body) {
 
   function onUp(e) {
     if (!sess || e.pointerId !== sess.id) return;
+    if (sess.railPull) {
+      const pullDx = e.clientX - sess.x0;
+      const pullSpeed = sampleSpeed(sess);
+      sess = null;
+      unbindWindow();
+      settleChapterRail(pullDx, pullDx < 0 ? -pullSpeed : pullSpeed);
+      blockClick = true;
+      window.setTimeout(() => {
+        blockClick = false;
+      }, 0);
+      return;
+    }
     const dragged = sess.dragging;
     const start = sess.xBase;
     const touch = sess.type !== "mouse";
@@ -1308,6 +1392,8 @@ export function bindGrabPan(root = document.body) {
             const further = stepStop(next, sign, stops);
             if (pastNext && Math.abs(further - next) <= 2) settlePeek(cur);
             else animateTo(next, "commit");
+          } else if (narrow && chapterRailSolo() && cur > 0) {
+            animateTo(0, "snap");
           } else {
             // No further cadre — keep the finger offset (deep citation / overhang).
             settlePeek(cur);
@@ -1323,6 +1409,8 @@ export function bindGrabPan(root = document.body) {
           ((start <= -2 && cur < start - 1) || (start >= 2 && cur > start + 1));
         if (openPeek) settlePeek(cur);
         else animateTo(start, "snap");
+      } else if (narrow && chapterRailSolo() && cur > 0) {
+        animateTo(0, "snap");
       } else {
         settlePeek(cur);
       }

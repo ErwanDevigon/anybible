@@ -1,6 +1,43 @@
 import { fadeTo, glideToElement, jumpToElement } from "./fade-nav.js";
 import { t } from "./i18n.js";
 
+/** Close the narrow auto-hide chapter rail. No-op when the rail is not docked. */
+export function closeChapterRailDock() {
+  document.body.dispatchEvent(new Event("lsb:rail-close"));
+}
+
+let dockCtl = null;
+
+/** Narrow lecteur: the chapter rail is a hideable overlay, solo or compare. */
+export function chapterRailDockActive() {
+  return !!dockCtl?.active();
+}
+
+/** Finger follow while a slight right swipe pulls the rail out. */
+export function pullChapterRail(dx) {
+  dockCtl?.pull(dx);
+}
+
+/** Release the rail pull: stay open past a short travel, otherwise retract. */
+export function settleChapterRail(dx, velocity = 0) {
+  dockCtl?.settle(dx, velocity);
+}
+
+/**
+ * Lecteur compare keeps one `.edition-pane` and never sets `body.is-compared`.
+ * Column count lives on the inline `--edition-count` written by the reader chrome.
+ */
+export function chapterRailSolo() {
+  const inline = parseInt(
+    document.body.style.getPropertyValue("--edition-count").trim(),
+    10
+  );
+  if (inline > 0) return inline < 2;
+  const named = document.querySelectorAll(".edition-name-stage > p").length;
+  if (named > 0) return named < 2;
+  return !document.querySelector(".chapter-pair .verse[data-col='c1']");
+}
+
 /**
  * Fixed left column of chapter numbers.
  *
@@ -103,6 +140,7 @@ export function mountChapterRail({
     a.addEventListener("click", (e) => {
       e.preventDefault();
       goTo(n);
+      closeDock();
     });
     nav.appendChild(a);
     links.push(a);
@@ -257,8 +295,183 @@ export function mountChapterRail({
   };
   window.addEventListener("hashchange", onHash);
 
+  const edge = document.createElement("div");
+  edge.className = "chapter-rail-edge";
+  edge.hidden = true;
+  edge.setAttribute("aria-hidden", "true");
+  document.body.appendChild(edge);
+
+  let pulling = false;
+  let edgeDrag = null;
+
+  function dockActive() {
+    return (
+      document.body.classList.contains("is-narrow") &&
+      document.body.hasAttribute("data-book")
+    );
+  }
+
+  function railWidth() {
+    const w = nav.getBoundingClientRect().width;
+    if (w > 0) return w;
+    const fs = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    return 2.2 * fs;
+  }
+
+  function writeReveal(px) {
+    const w = railWidth();
+    const x = Math.max(-w, Math.min(0, px - w));
+    const t = `translate3d(${Math.round(x)}px,0,0)`;
+    if (nav.style.transform !== t) nav.style.transform = t;
+  }
+
+  function paintDock(open) {
+    nav.classList.remove("is-between");
+    if (!dockActive()) {
+      edge.hidden = true;
+      pulling = false;
+      nav.style.transform = "";
+      document.body.classList.remove("is-rail-open", "is-rail-dragging");
+      return;
+    }
+    document.body.classList.toggle("is-rail-open", open);
+    edge.hidden = open;
+    edge.style.pointerEvents = open ? "none" : "";
+    writeReveal(open ? railWidth() : 0);
+  }
+
+  function closeDock() {
+    pulling = false;
+    document.body.classList.remove("is-rail-dragging");
+    paintDock(false);
+  }
+
+  function openDock() {
+    if (!dockActive()) return;
+    pulling = false;
+    document.body.classList.remove("is-rail-dragging");
+    paintDock(true);
+  }
+
+  function pullDock(dx) {
+    if (!dockActive()) return;
+    pulling = true;
+    document.body.classList.add("is-rail-dragging");
+    const w = railWidth();
+    const open = document.body.classList.contains("is-rail-open");
+    const base = open ? w : 0;
+    writeReveal(base + dx);
+  }
+
+  function settleDock(dx, velocity) {
+    if (!dockActive()) return;
+    const w = railWidth();
+    const open = document.body.classList.contains("is-rail-open");
+    const shown = (open ? w : 0) + dx;
+    const flickOpen = velocity >= 0.32 && dx >= 20;
+    const flickClose = velocity <= -0.32 && dx <= -16;
+    pulling = false;
+    document.body.classList.remove("is-rail-dragging");
+    if (flickClose || shown < 18) closeDock();
+    else openDock();
+  }
+
+  function onDockPointerDown(e) {
+    if (!document.body.classList.contains("is-rail-open")) return;
+    const el = e.target;
+    if (el === edge || nav.contains(el)) return;
+    closeDock();
+  }
+
+  function onEdgeDown(e) {
+    if (!dockActive() || document.body.classList.contains("is-rail-open")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    edgeDrag = {
+      id: e.pointerId,
+      x0: e.clientX,
+      t0: performance.now(),
+      moved: false,
+    };
+    try {
+      edge.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function onEdgeMove(e) {
+    if (!edgeDrag || e.pointerId !== edgeDrag.id) return;
+    const dx = e.clientX - edgeDrag.x0;
+    if (!edgeDrag.moved && Math.abs(dx) < 6) return;
+    edgeDrag.moved = true;
+    pullDock(dx);
+  }
+
+  function onEdgeUp(e) {
+    if (!edgeDrag || e.pointerId !== edgeDrag.id) return;
+    const dx = e.clientX - edgeDrag.x0;
+    const dt = Math.max(1, performance.now() - edgeDrag.t0);
+    const moved = edgeDrag.moved;
+    edgeDrag = null;
+    if (!moved) return;
+    settleDock(dx, dx / dt);
+  }
+
+  function onRailDown(e) {
+    if (!dockActive() || !document.body.classList.contains("is-rail-open")) return;
+    edgeDrag = {
+      id: e.pointerId,
+      x0: e.clientX,
+      t0: performance.now(),
+      moved: false,
+      fromRail: true,
+    };
+  }
+
+  function onRailMove(e) {
+    if (!edgeDrag?.fromRail || e.pointerId !== edgeDrag.id) return;
+    const dx = e.clientX - edgeDrag.x0;
+    if (!edgeDrag.moved && Math.abs(dx) < 8) return;
+    edgeDrag.moved = true;
+    pullDock(dx);
+  }
+
+  function onRailUp(e) {
+    if (!edgeDrag?.fromRail || e.pointerId !== edgeDrag.id) return;
+    const dx = e.clientX - edgeDrag.x0;
+    const dt = Math.max(1, performance.now() - edgeDrag.t0);
+    const moved = edgeDrag.moved;
+    edgeDrag = null;
+    if (!moved) return;
+    settleDock(dx, dx / dt);
+  }
+
+  edge.addEventListener("pointerdown", onEdgeDown);
+  edge.addEventListener("pointermove", onEdgeMove);
+  edge.addEventListener("pointerup", onEdgeUp);
+  edge.addEventListener("pointercancel", onEdgeUp);
+  nav.addEventListener("pointerdown", onRailDown);
+  nav.addEventListener("pointermove", onRailMove);
+  nav.addEventListener("pointerup", onRailUp);
+  nav.addEventListener("pointercancel", onRailUp);
+  document.addEventListener("pointerdown", onDockPointerDown, true);
+  document.body.addEventListener("lsb:rail-close", closeDock);
+  const onDockNarrow = () => {
+    if (pulling) return;
+    if (dockActive()) paintDock(document.body.classList.contains("is-rail-open"));
+    else closeDock();
+  };
+  document.addEventListener("lsb:narrow", onDockNarrow);
+  document.body.addEventListener("lsb:pan", onDockNarrow);
+  dockCtl = {
+    active: dockActive,
+    pull: pullDock,
+    settle: settleDock,
+  };
+
   markOverflow();
   spy();
+  paintDock(false);
   const hashN = /^#c(\d+)/i.exec(location.hash || "");
   if (hashN) {
     pendingReveal = parseInt(hashN[1], 10);
@@ -279,7 +492,14 @@ export function mountChapterRail({
       window.removeEventListener("resize", remeasure);
       nav.removeEventListener("scroll", pageFromRail);
       document.removeEventListener("lsb:ui-lang", relabel);
+      document.removeEventListener("pointerdown", onDockPointerDown, true);
+      document.body.removeEventListener("lsb:rail-close", closeDock);
+      document.removeEventListener("lsb:narrow", onDockNarrow);
+      document.body.removeEventListener("lsb:pan", onDockNarrow);
+      document.body.classList.remove("is-rail-open", "is-rail-dragging");
+      if (dockCtl?.active === dockActive) dockCtl = null;
       if (spyRaf) cancelAnimationFrame(spyRaf);
+      edge.remove();
       nav.remove();
     },
     setCurrent,
